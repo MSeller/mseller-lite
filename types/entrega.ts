@@ -3,7 +3,7 @@
 // Mirrors the backend Consumo API consumo/entrega/* contracts.
 // =============================================
 
-import { RutaPreparacionStatus } from "./preparacion";
+import { FacturacionFlags, RutaPreparacionStatus } from "./preparacion";
 
 /** Delivery outcome for a route line. */
 export type RutaDetalleStatus =
@@ -30,7 +30,7 @@ export interface PagedResult<T> {
 }
 
 /** One route in the driver's list. */
-export interface EntregaRuta {
+export interface EntregaRuta extends FacturacionFlags {
   rutaId: number;
   noRuta: string;
   fecha: string;
@@ -94,7 +94,7 @@ export interface EntregaFacturaResumen {
 }
 
 /** Route header + ordered invoice list. */
-export interface EntregaRutaDetalle {
+export interface EntregaRutaDetalle extends FacturacionFlags {
   rutaId: number;
   noRuta: string;
   fecha: string;

@@ -8,6 +8,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { entregaService } from "../../services/entregaService";
 import { EntregaRuta } from "../../types/entrega";
 import { vehiculoLabel } from "../../utils/mapLinks";
+import { cargaHabilitada, facturacionChip } from "../../utils/routeLoading";
 import { routeStatusLabelKey, describeRouteListError, type RouteListFailure } from "../../utils/routeStatus";
 import StatusChip from "../ui/StatusChip";
 import { useBottomTabOverflow } from "../ui/TabBarBackground";
@@ -79,7 +80,11 @@ export default function DeliveryRoutesScreen({ headerAccessory }: DeliveryRoutes
     const veh = [vehiculoLabel(ruta.vehiculoTipo), ruta.vehiculoPlaca]
       .filter(Boolean)
       .join(" · ");
-    const status = t(routeStatusLabelKey(ruta.status));
+    // Loading waits for the office to assign the invoices (MSE-255). The driver only needs
+    // waiting vs ready; generated-but-unassigned is still waiting.
+    const facturacion =
+      ruta.status === "lista_despacho" ? facturacionChip[cargaHabilitada(ruta) ? "asignadas" : "esperando"] : null;
+    const status = facturacion ? t(facturacion.key) : t(routeStatusLabelKey(ruta.status));
     const accessibilityLabel = [
       t("entrega.list.a11yRoute", { ruta: ruta.noRuta }),
       ruta.esActiva ? t("entrega.active") : "",
@@ -105,6 +110,7 @@ export default function DeliveryRoutesScreen({ headerAccessory }: DeliveryRoutes
             ruta.esActiva ? <StatusChip label={t("entrega.active")} tone="positive" /> : undefined
           }
           status={ruta.status}
+          statusChip={facturacion ? <StatusChip label={status} tone={facturacion.tone} /> : undefined}
           lines={[veh, t("entrega.list.invoiceCount", { count: ruta.totalFacturas })].filter(Boolean)}
           progress={progress}
           progressFigure={`${ruta.facturasEntregadas}/${ruta.totalFacturas}`}

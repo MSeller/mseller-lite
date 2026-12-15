@@ -8,7 +8,9 @@ import { useNavigationAccess } from "@/hooks/useNavigationAccess";
 import { useTranslation } from "@/hooks/useTranslation";
 import { preparacionService } from "../../services/preparacionService";
 import { RutaPreparacion } from "../../types/preparacion";
+import { cargaHabilitada, estadoFacturacion, facturacionChip } from "../../utils/routeLoading";
 import { routeStatusLabelKey, describeRouteListError, type RouteListFailure } from "../../utils/routeStatus";
+import StatusChip from "../ui/StatusChip";
 import { useBottomTabOverflow } from "../ui/TabBarBackground";
 import {
   RouteListEmpty,
@@ -108,7 +110,16 @@ export default function PickingRoutesScreen({ headerAccessory, mode = "picking" 
       : 0;
 
   const renderRuta = (ruta: RutaPreparacion, index: number) => {
-    const status = t(routeStatusLabelKey(ruta.status));
+    // A picked route waits on the office: generate the invoices, then assign them to the driver,
+    // who loads the truck (MSE-255). The driver only needs waiting vs ready; the office also
+    // sees invoices generated but not yet assigned.
+    const facturacion =
+      ruta.status === "lista_despacho"
+        ? facturacionChip[
+            mode === "loading" ? (cargaHabilitada(ruta) ? "asignadas" : "esperando") : estadoFacturacion(ruta)
+          ]
+        : null;
+    const status = facturacion ? t(facturacion.key) : t(routeStatusLabelKey(ruta.status));
     const counts = [
       t("preparacion.list.orderCount", { count: ruta.totalPedidos }),
       t("preparacion.list.productCount", { count: ruta.totalProductos }),
@@ -132,6 +143,7 @@ export default function PickingRoutesScreen({ headerAccessory, mode = "picking" 
         <RouteRow
           title={ruta.noRuta}
           status={ruta.status}
+          statusChip={facturacion ? <StatusChip label={status} tone={facturacion.tone} /> : undefined}
           lines={[ruta.distribuidor, counts].filter(Boolean)}
           progress={getProgress(ruta)}
           progressFigure={`${ruta.productosPreparados}/${ruta.totalProductos}`}

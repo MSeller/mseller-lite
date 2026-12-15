@@ -6,8 +6,16 @@ import type { UserTypes } from "../types/user";
 export type NavSection =
   | "documents"
   | "picking"
-  /** Loading a prepared route onto the truck. Drivers and the office; not inventory pickers. */
+  /**
+   * Preparación › Carga: a prepared route's truck load. Drivers and the office; not inventory
+   * pickers. Only the driver confirms it (`confirmLoad`); everyone else follows it read-only.
+   */
   | "truckLoading"
+  /**
+   * Confirming or declining invoices onto the truck. Only the driver: the Consumo API allows
+   * only Driver on confirmar-carga / rechazar-carga (MSE-255).
+   */
+  | "confirmLoad"
   | "deliveries"
   | "stockCount"
   | "products"
@@ -59,7 +67,7 @@ const ADMINISTRATION: NavSection[] = [...OPERATIONS, ...PURCHASING, ...CATALOG];
 export const SECTIONS_BY_USER_TYPE: Readonly<Record<UserType, readonly NavSection[]>> = {
   seller: ["documents", "products"],
   // The driver loads the truck and delivers; products stay reachable from Inicio.
-  driver: ["truckLoading", "deliveries", "products"],
+  driver: ["truckLoading", "confirmLoad", "deliveries", "products"],
   // Pickers work Rutas (preparación only — the driver loads the truck) and Inventario.
   inventory: ["picking", "stockCount", "products"],
   // Office runs documents, routes and the catalogue and buys from suppliers; it does not

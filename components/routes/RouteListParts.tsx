@@ -50,6 +50,11 @@ interface RouteRowProps {
   /** Sits next to the route number — the driver's "Activa" chip. */
   titleAccessory?: React.ReactNode;
   status: RutaPreparacionStatus;
+  /**
+   * Replaces the status chip when a status needs more than its label — a `lista_despacho`
+   * route waiting on the office's invoicing (MSE-255).
+   */
+  statusChip?: React.ReactNode;
   /** First line in secondary ink (who), the rest tertiary (counts). */
   lines: string[];
   /** 0…1; complete reads green, anything less reads as the tint. */
@@ -65,6 +70,7 @@ export const RouteRow: React.FC<RouteRowProps> = ({
   title,
   titleAccessory,
   status,
+  statusChip,
   lines,
   progress,
   progressFigure,
@@ -92,7 +98,7 @@ export const RouteRow: React.FC<RouteRowProps> = ({
             </Text>
             {titleAccessory}
           </View>
-          <RouteStatusChip status={status} />
+          {statusChip ?? <RouteStatusChip status={status} />}
         </View>
 
         {lines.map((line, index) => (

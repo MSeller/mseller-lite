@@ -1,5 +1,5 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -15,6 +15,7 @@ import { gutterFor, type CustomTheme } from "@/constants/Theme";
 import { useTranslation } from "@/hooks/useTranslation";
 import { preparacionService } from "../../../services/preparacionService";
 import {
+  RutaPreparacionStatus,
   SummaryCliente,
   SummaryClienteProducto,
   SummaryResponse,
@@ -23,6 +24,8 @@ import {
 import SectionAccessGate from "../../../components/navigation/SectionAccessGate";
 import EmptyState from "../../../components/ui/EmptyState";
 import PrepFooter from "../../../components/preparacion/PrepFooter";
+import PreparacionCerradaBanner from "../../../components/preparacion/PreparacionCerradaBanner";
+import { esPreparacionCerrada, preparacionAbierta } from "../../../utils/routeLoading";
 
 type SummaryTab = "zones" | "customers";
 
@@ -58,13 +61,34 @@ function SummaryScreen() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [activeTab, setActiveTab] = useState<SummaryTab>("zones");
+  // The resumen carries no route status; the consolidado does (MSE-257).
+  const [routeStatus, setRouteStatus] = useState<RutaPreparacionStatus | undefined>();
+  // A 409 PREPARACION_CERRADA on completar closes it even when the status is unknown.
+  const [cerradaPorServidor, setCerradaPorServidor] = useState(false);
+  const abierta = !cerradaPorServidor && preparacionAbierta(routeStatus);
+
+  // Focus reloads overlap: only the latest request writes state.
+  const requestRef = useRef(0);
 
   const loadSummary = useCallback(async () => {
+    const request = ++requestRef.current;
+    const current = () => request === requestRef.current;
     try {
       setError("");
-      const response = await preparacionService.getSummary(numericRutaId);
+      const [response, consolidado] = await Promise.all([
+        preparacionService.getSummary(numericRutaId),
+        // Only for the status. If it fails, keep the status already known (a closed route stays
+        // closed); a successful answer without `status` (older backend) still clears it.
+        preparacionService
+          .getConsolidado(numericRutaId)
+          .then((c) => ({ ok: true as const, status: c.status }))
+          .catch(() => ({ ok: false as const })),
+      ]);
+      if (!current()) return;
       setData(response);
+      if (consolidado.ok) setRouteStatus(consolidado.status);
     } catch (err: unknown) {
+      if (!current()) return;
       const axiosErr = err as { response?: { data?: { message?: string } }; message?: string };
       setError(
         axiosErr.response?.data?.message ||
@@ -72,14 +96,19 @@ function SummaryScreen() {
           t("preparacion.errorLoadingSummary")
       );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [numericRutaId, t]);
 
-  useEffect(() => {
-    loadSummary();
-  }, [loadSummary]);
+  // Reload on every visit: products confirmed on the Picking tab change these totals.
+  useFocusEffect(
+    useCallback(() => {
+      loadSummary();
+    }, [loadSummary])
+  );
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -95,6 +124,13 @@ function SummaryScreen() {
         router.dismissAll();
       }, 1500);
     } catch (err: unknown) {
+      if (esPreparacionCerrada(err)) {
+        // Already prepared (MSE-257): not an error — the screen turns read-only.
+        setCerradaPorServidor(true);
+        setSuccess(t("preparacion.alreadyPrepared"));
+        loadSummary();
+        return;
+      }
       const axiosErr = err as { response?: { data?: { message?: string } }; message?: string };
       setError(
         axiosErr.response?.data?.message || t("preparacion.errorCompleting")
@@ -180,6 +216,7 @@ function SummaryScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={["left", "right"]}>
+      {!abierta && <PreparacionCerradaBanner status={routeStatus} />}
       {/* Zones / customers: two views of the same data, so a segmented control. */}
       <View style={styles.segments} accessibilityRole="tablist">
         {tabs.map((tab) => {
@@ -238,16 +275,19 @@ function SummaryScreen() {
         }
       />
 
-      <PrepFooter
-        label={
-          completing
-            ? t("preparacion.completingPreparation")
-            : t("preparacion.completePreparation")
-        }
-        icon="check-all"
-        onPress={handleCompletePreparation}
-        loading={completing}
-      />
+      {/* Completing is only possible while the route is open for picking. */}
+      {abierta && (
+        <PrepFooter
+          label={
+            completing
+              ? t("preparacion.completingPreparation")
+              : t("preparacion.completePreparation")
+          }
+          icon="check-all"
+          onPress={handleCompletePreparation}
+          loading={completing}
+        />
+      )}
 
       <Snackbar
         // The empty state already shows a failure with nothing loaded.

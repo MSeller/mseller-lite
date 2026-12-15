@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
-import { FlatList, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ActivityIndicator,
@@ -33,6 +33,7 @@ import {
   openInMaps,
   vehiculoLabel,
 } from "../../../utils/mapLinks";
+import { cargaHabilitada } from "../../../utils/routeLoading";
 import AppButton from "../../../components/ui/AppButton";
 
 export default function RutaEntregaDetalleScreen() {
@@ -53,6 +54,7 @@ export default function RutaEntregaDetalleScreen() {
   const [closing, setClosing] = useState(false);
   const [error, setError] = useState("");
   const [mapTarget, setMapTarget] = useState<MapDestination | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -63,8 +65,15 @@ export default function RutaEntregaDetalleScreen() {
       setError(err.response?.data?.message || err.message || t("entrega.errorLoading"));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [numericRutaId, t]);
+
+  // Pull to refresh: a driver waiting for the invoices re-checks without leaving the screen.
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    load();
+  }, [load]);
 
   useFocusEffect(
     useCallback(() => {
@@ -100,6 +109,8 @@ export default function RutaEntregaDetalleScreen() {
   const invoicesTotal = facturas.reduce((sum, f) => sum + (f.total ?? 0), 0);
 
   const isLoadPhase = data?.status === "lista_despacho";
+  // The truck is loaded only once the office assigns the invoices to the driver (MSE-255).
+  const canLoad = isLoadPhase && cargaHabilitada(data);
   const isEnRuta = data?.status === "en_ruta";
 
   const handleClose = async () => {
@@ -272,6 +283,9 @@ export default function RutaEntregaDetalleScreen() {
         keyExtractor={(item) => String(item.rutaDetalleId)}
         renderItem={renderStop}
         ListHeaderComponent={listHeader}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={theme.custom.colors.tint} />
+        }
         contentContainerStyle={[styles.listContent, !showFooter && { paddingBottom: theme.custom.spacing.xxl + insets.bottom }]}
         ListEmptyComponent={
           <EmptyState
@@ -287,11 +301,15 @@ export default function RutaEntregaDetalleScreen() {
       {showFooter && (
         <View style={[styles.footer, { paddingBottom: theme.custom.spacing.md + insets.bottom }]}>
           {isLoadPhase ? (
-            <GradientButton
-              icon="truck-fast-outline"
-              label={t("entrega.loadTruck")}
-              onPress={() => router.push(`/entrega/${numericRutaId}/carga` as any)}
-            />
+            <>
+              {!canLoad && <Text style={styles.footerHint}>{t("routeLoading.driverWaitingHint")}</Text>}
+              <GradientButton
+                icon="truck-fast-outline"
+                label={t("entrega.loadTruck")}
+                disabled={!canLoad}
+                onPress={() => router.push(`/entrega/${numericRutaId}/carga` as any)}
+              />
+            </>
           ) : (
             <>
               {hasPending && (

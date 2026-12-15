@@ -27,6 +27,7 @@ import BrandGradient from "../../../components/ui/BrandGradient";
 import StatusChip from "../../../components/ui/StatusChip";
 import { puedeSalirARuta } from "../../../utils/entregaAttempts";
 import { vehiculoLabel } from "../../../utils/mapLinks";
+import { isEsperandoFacturacion } from "../../../utils/routeLoading";
 import AppButton from "../../../components/ui/AppButton";
 
 export default function CargaScreen() {
@@ -60,12 +61,15 @@ export default function CargaScreen() {
   // keeps seeing them marked "Rechazado" with the reason until leaving the screen.
   const [declinedCards, setDeclinedCards] = useState<Record<number, CargaCliente>>({});
   const [dispatching, setDispatching] = useState(false);
+  // The backend answers 409 ESPERANDO_FACTURACION until the office assigns the invoices (MSE-255).
+  const [waitingInvoicing, setWaitingInvoicing] = useState(false);
 
   const loadCarga = useCallback(async () => {
     try {
       setError("");
       const response = await entregaService.getCarga(numericRutaId);
       setData(response);
+      setWaitingInvoicing(false);
       // Refreshes keep the items the driver already ticked; new stops start empty.
       setCheckedItems((prev) => {
         const checks: Record<number, Set<string>> = {};
@@ -73,6 +77,10 @@ export default function CargaScreen() {
         return checks;
       });
     } catch (err: any) {
+      if (isEsperandoFacturacion(err)) {
+        setWaitingInvoicing(true);
+        return;
+      }
       setError(err.response?.data?.message || err.message || t("entrega.errorLoadingCarga"));
     } finally {
       setLoading(false);
@@ -139,6 +147,10 @@ export default function CargaScreen() {
         setSuccess(hasIssue ? t("entrega.loadedWithIssue") : t("entrega.clientLoaded"));
       }
     } catch (err: any) {
+      if (isEsperandoFacturacion(err)) {
+        setWaitingInvoicing(true);
+        return;
+      }
       setError(err.response?.data?.message || t("entrega.errorConfirmingLoad"));
     } finally {
       setBusy(null);
@@ -172,6 +184,10 @@ export default function CargaScreen() {
       setDeclineNote("");
       setSuccess(t("entrega.invoiceDeclined"));
     } catch (err: any) {
+      if (isEsperandoFacturacion(err)) {
+        setWaitingInvoicing(true);
+        return;
+      }
       setError(err.response?.data?.message || t("entrega.errorDeclining"));
     } finally {
       setBusy(null);
@@ -202,6 +218,10 @@ export default function CargaScreen() {
       // delivery worklist (reloads via useFocusEffect).
       router.replace(`/entrega/${numericRutaId}`);
     } catch (err: any) {
+      if (isEsperandoFacturacion(err)) {
+        setWaitingInvoicing(true);
+        return;
+      }
       setError(err.response?.data?.message || t("entrega.errorDispatching"));
     } finally {
       setDispatching(false);
@@ -367,6 +387,22 @@ export default function CargaScreen() {
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={colors.tint} />
         </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (waitingInvoicing) {
+    return (
+      <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+        <EntregaHeader title={t("entrega.loadTruck")} onBack={backToRoute} />
+        <EmptyState
+          style={styles.stateView}
+          icon="file-clock-outline"
+          title={t("routeLoading.waitingInvoicing")}
+          // A failed refresh keeps the waiting state and its retry, and says why it failed.
+          message={error || t("routeLoading.driverWaitingMessage")}
+          action={{ label: t("common.refresh"), onPress: () => { setLoading(true); loadCarga(); } }}
+        />
       </SafeAreaView>
     );
   }

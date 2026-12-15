@@ -1,10 +1,11 @@
-import { useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -21,9 +22,11 @@ import {
 } from "react-native-paper";
 
 import { gutterFor, type CustomTheme } from "@/constants/Theme";
+import { useNavigationAccess } from "@/hooks/useNavigationAccess";
 import { useTranslation } from "@/hooks/useTranslation";
 import { preparacionService } from "../../../services/preparacionService";
-import { CargaCliente, CargaResponse, ItemCargaFaltante } from "../../../types/preparacion";
+import { CargaCliente, CargaResponse, FacturacionFlags, ItemCargaFaltante } from "../../../types/preparacion";
+import { estadoFacturacion, isEsperandoFacturacion } from "../../../utils/routeLoading";
 import SectionAccessGate from "../../../components/navigation/SectionAccessGate";
 import EmptyState from "../../../components/ui/EmptyState";
 import PrepFooter from "../../../components/preparacion/PrepFooter";
@@ -42,12 +45,22 @@ const vehiculoTipoLabel = (t: (key: string) => string, tipo?: string | null) => 
   return t(VEHICLE_TYPE_KEYS[tipo] ?? "preparacion.ui.vehicleType.other");
 };
 
+/**
+ * Preparación › Carga — a prepared route's truck load, in delivery order (LIFO).
+ *
+ * The driver checks each invoice's items and confirms or declines it. Everyone else (office,
+ * manager, administrator) follows the same list read-only: the Consumo API allows only the
+ * driver to confirm or decline a load (MSE-255). Until the office assigns the invoices to the
+ * driver the backend answers 409 ESPERANDO_FACTURACION, shown as a waiting state.
+ */
 function LoadingScreen() {
   const theme = useTheme() as CustomTheme;
   const { width } = useWindowDimensions();
   const styles = useMemo(() => createStyles(theme, gutterFor(width)), [theme, width]);
   const { status, colors } = theme.custom;
   const { t } = useTranslation();
+  const { can } = useNavigationAccess();
+  const readOnly = !can("confirmLoad");
   const { rutaId } = useLocalSearchParams<{ rutaId: string }>();
   const numericRutaId = parseInt(rutaId ?? "0", 10);
 
@@ -65,27 +78,71 @@ function LoadingScreen() {
   const [issueNote, setIssueNote] = useState("");
   const [declined, setDeclined] = useState<Record<number, string>>({});
   const [dispatching, setDispatching] = useState(false);
+  // Set while the backend answers 409 ESPERANDO_FACTURACION: the load is not released yet.
+  const [waiting, setWaiting] = useState<FacturacionFlags | null>(null);
+
+  /** The 409 carries no flags; the route list tells generated-but-unassigned apart. */
+  const loadWaitingFlags = useCallback(async (): Promise<FacturacionFlags> => {
+    try {
+      const rutas = await preparacionService.getRutasPreparacion();
+      const ruta = rutas.find((r) => r.rutaId === numericRutaId);
+      return { facturasGeneradas: ruta?.facturasGeneradas ?? false, facturasAsignadas: false };
+    } catch {
+      return { facturasGeneradas: false, facturasAsignadas: false };
+    }
+  }, [numericRutaId]);
+
+  // Each load (and each 409 that leads to a waiting lookup) is an attempt; only the latest one
+  // writes state, so a late answer from an older attempt cannot undo a newer refresh.
+  const attemptRef = useRef(0);
+
+  const handleWaiting = useCallback(
+    async (attempt: number = ++attemptRef.current) => {
+      setData(null);
+      setExpandedId(null);
+      const flags = await loadWaitingFlags();
+      if (attempt === attemptRef.current) setWaiting(flags);
+    },
+    [loadWaitingFlags]
+  );
 
   const loadCarga = useCallback(async () => {
+    const attempt = ++attemptRef.current;
+    const current = () => attempt === attemptRef.current;
     try {
       setError("");
       const response = await preparacionService.getCarga(numericRutaId);
+      if (!current()) return;
       setData(response);
-      const checks: Record<number, Set<string>> = {};
-      for (const c of response.clientes ?? []) checks[c.rutaDetalleId] = new Set();
-      setCheckedItems(checks);
+      setWaiting(null);
+      // Refreshes keep the items already ticked; new stops start empty.
+      setCheckedItems((prev) => {
+        const checks: Record<number, Set<string>> = {};
+        for (const c of response.clientes ?? []) checks[c.rutaDetalleId] = prev[c.rutaDetalleId] ?? new Set();
+        return checks;
+      });
     } catch (err: unknown) {
+      if (!current()) return;
+      if (isEsperandoFacturacion(err)) {
+        await handleWaiting(attempt);
+        return;
+      }
       const e = err as { response?: { data?: { message?: string } }; message?: string };
       setError(e.response?.data?.message || e.message || t("preparacion.errorLoadingCarga"));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [numericRutaId, t]);
+  }, [numericRutaId, t, handleWaiting]);
 
-  useEffect(() => {
-    loadCarga();
-  }, [loadCarga]);
+  // The load changes from elsewhere (the driver, the office assigning invoices): reload on focus.
+  useFocusEffect(
+    useCallback(() => {
+      loadCarga();
+    }, [loadCarga])
+  );
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -127,6 +184,10 @@ function LoadingScreen() {
         setSuccess(hasIssue ? t("preparacion.loadedWithIssue") : t("preparacion.clientLoaded"));
       }
     } catch (err: unknown) {
+      if (isEsperandoFacturacion(err)) {
+        await handleWaiting();
+        return;
+      }
       const e = err as { response?: { data?: { message?: string } } };
       setError(e.response?.data?.message || t("preparacion.errorConfirmingLoad"));
     } finally {
@@ -159,6 +220,10 @@ function LoadingScreen() {
       setDeclineNote("");
       setSuccess(t("preparacion.invoiceDeclined"));
     } catch (err: unknown) {
+      if (isEsperandoFacturacion(err)) {
+        await handleWaiting();
+        return;
+      }
       const e = err as { response?: { data?: { message?: string } } };
       setError(e.response?.data?.message || t("preparacion.errorDeclining"));
     } finally {
@@ -185,6 +250,10 @@ function LoadingScreen() {
         setError(t("preparacion.errorConfirmingLoad"));
       }
     } catch (err: unknown) {
+      if (isEsperandoFacturacion(err)) {
+        await handleWaiting();
+        return;
+      }
       const e = err as { response?: { data?: { message?: string } } };
       setError(e.response?.data?.message || t("preparacion.errorConfirmingLoad"));
     } finally {
@@ -201,6 +270,8 @@ function LoadingScreen() {
     const isDeclined = !!declined[item.rutaDetalleId];
     const reason = isDeclined ? declined[item.rutaDetalleId] : item.conIncidencia ? item.cargaObservacion : undefined;
     const locked = item.confirmado || isDeclined;
+    // The driver opens a pending stop to check its items; read-only, any stop opens to show them.
+    const canExpand = readOnly || !locked;
 
     const toneKey = isDeclined ? "negative" : item.confirmado ? (item.conIncidencia ? "warning" : "positive") : "warning";
     const tone = status[toneKey];
@@ -215,11 +286,11 @@ function LoadingScreen() {
     return (
       <View>
         <Pressable
-          onPress={() => !locked && setExpandedId((p) => (p === item.rutaDetalleId ? null : item.rutaDetalleId))}
-          disabled={locked}
+          onPress={() => canExpand && setExpandedId((p) => (p === item.rutaDetalleId ? null : item.rutaDetalleId))}
+          disabled={!canExpand}
           style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-          accessibilityRole={locked ? undefined : "button"}
-          accessibilityState={locked ? undefined : { expanded: isExpanded }}
+          accessibilityRole={canExpand ? "button" : undefined}
+          accessibilityState={canExpand ? { expanded: isExpanded } : undefined}
           accessibilityLabel={[
             `${item.secuenciaEntrega}. ${item.nombreCliente}`,
             item.codigoCliente,
@@ -269,10 +340,35 @@ function LoadingScreen() {
             )}
           </View>
 
-          {!locked && <Icon source={isExpanded ? "chevron-up" : "chevron-down"} size={22} color={colors.tint} />}
+          {canExpand && <Icon source={isExpanded ? "chevron-up" : "chevron-down"} size={22} color={colors.tint} />}
         </Pressable>
 
-        {isExpanded && !locked && (
+        {isExpanded && readOnly && (
+          <View style={styles.detail}>
+            <Text style={styles.detailLabel}>{t("preparacion.invoiceDetailsLabel")}</Text>
+            {productos.map((prod, idx) => (
+              <View
+                key={`${prod.codigoProducto}-${idx}`}
+                style={styles.itemRow}
+                accessible
+                accessibilityLabel={`${prod.descripcion || prod.codigoProducto}, ${prod.cantidad}${prod.unidad ? ` ${prod.unidad}` : ""}`}
+              >
+                <View style={styles.itemInfo}>
+                  <Text style={styles.itemName} numberOfLines={2}>
+                    {prod.descripcion || prod.codigoProducto}
+                  </Text>
+                  <Text style={styles.caption} numberOfLines={1}>{prod.codigoProducto}</Text>
+                </View>
+                <View style={styles.qtyBox}>
+                  <Text style={styles.qtyNum}>{prod.cantidad}</Text>
+                  {!!prod.unidad && <Text style={styles.qtyUnit} numberOfLines={1}>{prod.unidad}</Text>}
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {isExpanded && !readOnly && !locked && (
           <View style={styles.detail}>
             <Text style={styles.detailLabel}>
               {`${t("preparacion.invoiceDetailsLabel")} · ${checked}/${productos.length}`}
@@ -357,9 +453,30 @@ function LoadingScreen() {
     );
   }
 
+  if (waiting) {
+    const estado = estadoFacturacion(waiting);
+    return (
+      <SafeAreaView style={styles.container} edges={["left", "right"]}>
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+        >
+          <EmptyState
+            style={styles.flex}
+            icon={estado === "generadas" ? "file-document-check-outline" : "file-clock-outline"}
+            title={t(`routeLoading.phase.${estado}`)}
+            // A failed refresh keeps the waiting state and its retry, and says why it failed.
+            message={error || t(readOnly ? "routeLoading.officeWaitingMessage" : "routeLoading.driverWaitingMessage")}
+            action={{ label: t("common.refresh"), onPress: handleRefresh }}
+          />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   // The open invoice's confirm is the screen's primary action until every stop is loaded;
   // then dispatching the route is.
-  const expandedItem = activeCards.find((c) => c.rutaDetalleId === expandedId && !c.confirmado);
+  const expandedItem = readOnly ? undefined : activeCards.find((c) => c.rutaDetalleId === expandedId && !c.confirmado);
   const expandedComplete = expandedItem ? allChecked(expandedItem) : false;
   const expandedBusy = !!expandedItem && busy === expandedItem.rutaDetalleId;
 
@@ -374,6 +491,12 @@ function LoadingScreen() {
         meta={veh ? { icon: "truck-outline", label: veh } : undefined}
         style={styles.summaryCard}
       />
+      {readOnly && (
+        <View style={styles.readOnlyHint}>
+          <Icon source="eye-outline" size={16} color={colors.inkTertiary} />
+          <Text style={[styles.caption, styles.flex]}>{t("routeLoading.readOnlyHint")}</Text>
+        </View>
+      )}
       {sorted.length > 0 && (
         <View style={styles.listHeader}>
           <Text style={styles.overline}>
@@ -412,7 +535,7 @@ function LoadingScreen() {
         }
       />
 
-      {allLoaded ? (
+      {readOnly ? null : allLoaded ? (
         <PrepFooter
           label={t("preparacion.dispatchRoute")}
           icon="truck-fast"
@@ -480,6 +603,7 @@ const createStyles = (theme: CustomTheme, gutter: number) => {
     loadingText: { ...type.bodySmall },
     flex: { flex: 1 },
     summaryCard: { marginHorizontal: gutter, marginTop: spacing.md },
+    readOnlyHint: { flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: gutter, paddingTop: spacing.md },
     listHeader: { paddingHorizontal: gutter, paddingTop: spacing.xl, paddingBottom: spacing.md, gap: spacing.xs, borderBottomWidth: hairline, borderBottomColor: colors.hairline },
     overline: { ...type.overline },
     caption: { ...type.caption },
