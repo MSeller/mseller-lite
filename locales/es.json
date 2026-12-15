@@ -349,7 +349,7 @@
     "items": "ARTÍCULOS",
     "tabPicking": "PREPARACIÓN",
     "tabLoading": "CARGA",
-    "loadingNotAllowed": "La carga del camión la realiza el chofer o la oficina.",
+    "loadingNotAllowed": "La carga del camión la realiza el chofer; la oficina consulta su estado.",
     "tabInventory": "INVENTARIO",
     "loadingProgressLabel": "Progreso de carga",
     "loadingClientsShort": "{{loaded}} de {{total}} clientes",
@@ -1337,5 +1337,18 @@
         "failed": "No se pudo crear la etiqueta"
       }
     }
+  },
+  "routeLoading": {
+    "waitingInvoicing": "Esperando facturación",
+    "invoicesGenerated": "Facturas generadas",
+    "readyToLoad": "Lista para cargar",
+    "phase": {
+      "esperando": "Esperando facturación",
+      "generadas": "Facturas generadas, falta asignarlas al chofer"
+    },
+    "officeWaitingMessage": "La oficina aún no genera ni asigna las facturas de esta ruta. El chofer podrá cargar el camión cuando se le asignen.",
+    "readOnlyHint": "Solo lectura: el chofer confirma la carga.",
+    "driverWaitingMessage": "La oficina aún no asigna las facturas de esta ruta. Podrás cargar el camión cuando se asignen.",
+    "driverWaitingHint": "Podrás cargar el camión cuando la oficina asigne las facturas."
   }
 }

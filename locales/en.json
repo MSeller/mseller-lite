@@ -312,7 +312,7 @@
     "items": "ITEMS",
     "tabPicking": "PICKING",
     "tabLoading": "LOADING",
-    "loadingNotAllowed": "Loading the truck is the driver's or the back office's job.",
+    "loadingNotAllowed": "Loading the truck is the driver's job; the back office follows it.",
     "tabInventory": "INVENTORY",
     "loadingProgressLabel": "Loading Progress",
     "loadingClientsShort": "{{loaded}} of {{total}} clients",
@@ -1300,5 +1300,18 @@
         "failed": "The label could not be created"
       }
     }
+  },
+  "routeLoading": {
+    "waitingInvoicing": "Waiting for invoicing",
+    "invoicesGenerated": "Invoices generated",
+    "readyToLoad": "Ready to load",
+    "phase": {
+      "esperando": "Waiting for invoicing",
+      "generadas": "Invoices generated, not yet assigned to the driver"
+    },
+    "officeWaitingMessage": "The office hasn't generated or assigned this route's invoices yet. The driver can load the truck once they are assigned.",
+    "readOnlyHint": "Read-only: the driver confirms the load.",
+    "driverWaitingMessage": "The office hasn't assigned this route's invoices yet. You can load the truck once they are assigned.",
+    "driverWaitingHint": "You can load the truck once the office assigns the invoices."
   }
 }

@@ -16,7 +16,7 @@ type UserType = UserTypes["type"];
 
 const CATALOG: NavSection[] = ["catalogCustomers", "catalogProducts"];
 
-/** Roles that may load a prepared route onto the truck: the driver, and the office roles. */
+/** Roles offered a prepared route's truck load: the driver, and the office roles (read-only). */
 const LOADERS: UserType[] = ["driver", "office", "manager", "administrator", "superuser"];
 
 /** Roles the Consumo API lets edit master data (Catálogo). */
@@ -60,6 +60,7 @@ describe("SECTIONS_BY_USER_TYPE", () => {
       ...PREVIOUS[type],
       ...(CATALOG_EDITORS.includes(type) ? CATALOG : []),
       ...(LOADERS.includes(type) ? (["truckLoading"] as NavSection[]) : []),
+      ...(type === "driver" ? (["confirmLoad"] as NavSection[]) : []),
       ...(BUYERS.includes(type) ? PURCHASING : []),
     ];
     expect([...SECTIONS_BY_USER_TYPE[type]].sort()).toEqual([...expected].sort());
@@ -75,6 +76,15 @@ describe("SECTIONS_BY_USER_TYPE", () => {
 
   it("lets the driver load the truck", () => {
     expect(SECTIONS_BY_USER_TYPE.driver).toContain("truckLoading");
+  });
+
+  // The Consumo API allows only Driver on confirmar-carga / rechazar-carga (MSE-255): the
+  // office follows the load read-only.
+  it("lets only the driver confirm the load", () => {
+    const confirmers = (Object.keys(SECTIONS_BY_USER_TYPE) as UserType[]).filter((type) =>
+      SECTIONS_BY_USER_TYPE[type].includes("confirmLoad")
+    );
+    expect(confirmers).toEqual(["driver"]);
   });
 
   // The rep sells the supplier's catalogue; they do not buy from it on the shop's behalf.

@@ -13,7 +13,20 @@ export type RutaPreparacionStatus =
   | "cancelada";
 
 /** Route summary shown in the Preparación tab list */
-export interface RutaPreparacion {
+/**
+ * Office invoicing state of a route in `lista_despacho` (MSE-255). After picking, the office
+ * generates the invoices ("Generar Facturas") and then releases them to the driver ("Asignar
+ * Facturas"); only then may the truck be loaded. Both are absent on a backend older than
+ * MSE-255 — see `cargaHabilitada` in utils/routeLoading.
+ */
+export interface FacturacionFlags {
+  /** The office generated the route's invoices. */
+  facturasGeneradas?: boolean;
+  /** The office released the invoices to the driver: the truck may be loaded. */
+  facturasAsignadas?: boolean;
+}
+
+export interface RutaPreparacion extends FacturacionFlags {
   rutaId: number;
   noRuta: string;
   status: RutaPreparacionStatus;
@@ -131,7 +144,10 @@ export interface CargaCliente {
   nombreCliente: string;
   direccion?: string | null;
   referenciaDireccion?: string | null;
-  /** The final invoice number the driver is loading. */
+  /**
+   * The invoice number the driver is loading. Real once the office has generated and assigned
+   * the invoices (MSE-255); until then the carga endpoints answer 409 ESPERANDO_FACTURACION.
+   */
   noFactura: string;
   noPedidoStr: string;
   secuenciaEntrega: number;
@@ -144,7 +160,7 @@ export interface CargaCliente {
   productos: CargaProducto[];
 }
 
-export interface CargaResponse {
+export interface CargaResponse extends FacturacionFlags {
   rutaId: number;
   noRuta: string;
   vehiculoPlaca?: string | null;

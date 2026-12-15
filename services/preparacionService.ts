@@ -55,7 +55,10 @@ class PreparacionService {
     return response.data;
   }
 
-  /** M5 — Get truck loading view (LIFO order) */
+  /**
+   * M5 — Truck loading view (LIFO order). Answers 409 ESPERANDO_FACTURACION until the office
+   * assigns the invoices to the driver (MSE-255).
+   */
   async getCarga(rutaId: number): Promise<CargaResponse> {
     const response = await restClient.get<CargaResponse>(
       `${this.baseEndpoint}/${rutaId}/carga`
@@ -63,7 +66,10 @@ class PreparacionService {
     return response.data;
   }
 
-  /** M5 — Confirm one invoice is loaded. Pass itemsFaltantes to confirm-with-issue (report a shortage). */
+  /**
+   * M5 — Confirm one invoice is loaded. Pass itemsFaltantes to confirm-with-issue (report a
+   * shortage). Driver only (`confirmLoad`); 409 ESPERANDO_FACTURACION before the invoices are assigned.
+   */
   async confirmarCarga(
     rutaId: number,
     rutaDetalleId: number,
@@ -76,7 +82,10 @@ class PreparacionService {
     return data;
   }
 
-  /** Decline (hold back) one invoice at load time — excluded from this route. */
+  /**
+   * Decline (hold back) one invoice at load time — excluded from this route. Driver only
+   * (`confirmLoad`); 409 ESPERANDO_FACTURACION before the invoices are assigned.
+   */
   async rechazarCarga(
     rutaId: number,
     rutaDetalleId: number,

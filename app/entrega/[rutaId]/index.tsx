@@ -33,6 +33,7 @@ import {
   openInMaps,
   vehiculoLabel,
 } from "../../../utils/mapLinks";
+import { cargaHabilitada } from "../../../utils/routeLoading";
 import AppButton from "../../../components/ui/AppButton";
 
 export default function RutaEntregaDetalleScreen() {
@@ -100,6 +101,8 @@ export default function RutaEntregaDetalleScreen() {
   const invoicesTotal = facturas.reduce((sum, f) => sum + (f.total ?? 0), 0);
 
   const isLoadPhase = data?.status === "lista_despacho";
+  // The truck is loaded only once the office assigns the invoices to the driver (MSE-255).
+  const canLoad = isLoadPhase && cargaHabilitada(data);
   const isEnRuta = data?.status === "en_ruta";
 
   const handleClose = async () => {
@@ -287,11 +290,15 @@ export default function RutaEntregaDetalleScreen() {
       {showFooter && (
         <View style={[styles.footer, { paddingBottom: theme.custom.spacing.md + insets.bottom }]}>
           {isLoadPhase ? (
-            <GradientButton
-              icon="truck-fast-outline"
-              label={t("entrega.loadTruck")}
-              onPress={() => router.push(`/entrega/${numericRutaId}/carga` as any)}
-            />
+            <>
+              {!canLoad && <Text style={styles.footerHint}>{t("routeLoading.driverWaitingHint")}</Text>}
+              <GradientButton
+                icon="truck-fast-outline"
+                label={t("entrega.loadTruck")}
+                disabled={!canLoad}
+                onPress={() => router.push(`/entrega/${numericRutaId}/carga` as any)}
+              />
+            </>
           ) : (
             <>
               {hasPending && (
