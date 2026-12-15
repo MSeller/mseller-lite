@@ -399,7 +399,8 @@ export default function CargaScreen() {
           style={styles.stateView}
           icon="file-clock-outline"
           title={t("routeLoading.waitingInvoicing")}
-          message={t("routeLoading.driverWaitingMessage")}
+          // A failed refresh keeps the waiting state and its retry, and says why it failed.
+          message={error || t("routeLoading.driverWaitingMessage")}
           action={{ label: t("common.refresh"), onPress: () => { setLoading(true); loadCarga(); } }}
         />
       </SafeAreaView>

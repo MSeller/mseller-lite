@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -92,31 +92,48 @@ function LoadingScreen() {
     }
   }, [numericRutaId]);
 
-  const handleWaiting = useCallback(async () => {
-    setData(null);
-    setExpandedId(null);
-    setWaiting(await loadWaitingFlags());
-  }, [loadWaitingFlags]);
+  // Each load (and each 409 that leads to a waiting lookup) is an attempt; only the latest one
+  // writes state, so a late answer from an older attempt cannot undo a newer refresh.
+  const attemptRef = useRef(0);
+
+  const handleWaiting = useCallback(
+    async (attempt: number = ++attemptRef.current) => {
+      setData(null);
+      setExpandedId(null);
+      const flags = await loadWaitingFlags();
+      if (attempt === attemptRef.current) setWaiting(flags);
+    },
+    [loadWaitingFlags]
+  );
 
   const loadCarga = useCallback(async () => {
+    const attempt = ++attemptRef.current;
+    const current = () => attempt === attemptRef.current;
     try {
       setError("");
       const response = await preparacionService.getCarga(numericRutaId);
+      if (!current()) return;
       setData(response);
       setWaiting(null);
-      const checks: Record<number, Set<string>> = {};
-      for (const c of response.clientes ?? []) checks[c.rutaDetalleId] = new Set();
-      setCheckedItems(checks);
+      // Refreshes keep the items already ticked; new stops start empty.
+      setCheckedItems((prev) => {
+        const checks: Record<number, Set<string>> = {};
+        for (const c of response.clientes ?? []) checks[c.rutaDetalleId] = prev[c.rutaDetalleId] ?? new Set();
+        return checks;
+      });
     } catch (err: unknown) {
+      if (!current()) return;
       if (isEsperandoFacturacion(err)) {
-        await handleWaiting();
+        await handleWaiting(attempt);
         return;
       }
       const e = err as { response?: { data?: { message?: string } }; message?: string };
       setError(e.response?.data?.message || e.message || t("preparacion.errorLoadingCarga"));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [numericRutaId, t, handleWaiting]);
 
@@ -448,7 +465,8 @@ function LoadingScreen() {
             style={styles.flex}
             icon={estado === "generadas" ? "file-document-check-outline" : "file-clock-outline"}
             title={t(`routeLoading.phase.${estado}`)}
-            message={t(readOnly ? "routeLoading.officeWaitingMessage" : "routeLoading.driverWaitingMessage")}
+            // A failed refresh keeps the waiting state and its retry, and says why it failed.
+            message={error || t(readOnly ? "routeLoading.officeWaitingMessage" : "routeLoading.driverWaitingMessage")}
             action={{ label: t("common.refresh"), onPress: handleRefresh }}
           />
         </ScrollView>

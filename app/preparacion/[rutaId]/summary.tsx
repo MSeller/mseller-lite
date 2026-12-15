@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -67,17 +67,28 @@ function SummaryScreen() {
   const [cerradaPorServidor, setCerradaPorServidor] = useState(false);
   const abierta = !cerradaPorServidor && preparacionAbierta(routeStatus);
 
+  // Focus reloads overlap: only the latest request writes state.
+  const requestRef = useRef(0);
+
   const loadSummary = useCallback(async () => {
+    const request = ++requestRef.current;
+    const current = () => request === requestRef.current;
     try {
       setError("");
       const [response, consolidado] = await Promise.all([
         preparacionService.getSummary(numericRutaId),
-        // Only for the status: if it fails, keep the summary and today's behaviour.
-        preparacionService.getConsolidado(numericRutaId).catch(() => null),
+        // Only for the status. If it fails, keep the status already known (a closed route stays
+        // closed); a successful answer without `status` (older backend) still clears it.
+        preparacionService
+          .getConsolidado(numericRutaId)
+          .then((c) => ({ ok: true as const, status: c.status }))
+          .catch(() => ({ ok: false as const })),
       ]);
+      if (!current()) return;
       setData(response);
-      setRouteStatus(consolidado?.status);
+      if (consolidado.ok) setRouteStatus(consolidado.status);
     } catch (err: unknown) {
+      if (!current()) return;
       const axiosErr = err as { response?: { data?: { message?: string } }; message?: string };
       setError(
         axiosErr.response?.data?.message ||
@@ -85,8 +96,10 @@ function SummaryScreen() {
           t("preparacion.errorLoadingSummary")
       );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [numericRutaId, t]);
 

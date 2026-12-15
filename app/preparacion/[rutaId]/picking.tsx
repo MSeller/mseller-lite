@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -52,15 +52,22 @@ function PickingScreen() {
   const [confirmedProducts, setConfirmedProducts] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState<PickingMode>("total");
 
+  // Focus reloads overlap: only the latest request writes state, so an older answer cannot
+  // reopen a route a newer one reported closed.
+  const requestRef = useRef(0);
+
   const loadConsolidado = useCallback(async () => {
     if (!isValidRutaId) {
       setError(t("preparacion.invalidRouteId"));
       setLoading(false);
       return;
     }
+    const request = ++requestRef.current;
+    const current = () => request === requestRef.current;
     try {
       setError("");
       const response = await preparacionService.getConsolidado(numericRutaId);
+      if (!current()) return;
       setData(response);
       const productos = response.zonas.flatMap((z) => z.productos);
       // Confirmations live on the backend (MSE-257): a product it reports as confirmed shows
@@ -86,14 +93,17 @@ function PickingScreen() {
         return next;
       });
     } catch (err: any) {
+      if (!current()) return;
       setError(
         err.response?.data?.message ||
           err.message ||
           t("preparacion.errorLoadingPicking")
       );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [numericRutaId, isValidRutaId, t]);
 
