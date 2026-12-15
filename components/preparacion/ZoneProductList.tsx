@@ -26,7 +26,8 @@ interface ZoneProductListProps {
   /** Show the confirmed figure on done rows (off when rows carry one order's share). */
   showPickedQty?: boolean;
   onQtyChange?: (codigoProducto: string, qty: number) => void;
-  onProductPress: (producto: ConsolidadoProducto) => void;
+  /** Omit for a read-only list (route past preparation): cards render without Confirm. */
+  onProductPress?: (producto: ConsolidadoProducto) => void;
   onConfirmZone?: (zonaNombre: string) => void;
   refreshControl?: React.ReactElement<RefreshControlProps>;
   ListHeaderComponent?: React.ReactElement;
@@ -153,7 +154,7 @@ const ZoneProductList: React.FC<ZoneProductListProps> = ({
       producto={item}
       pickedQty={showPickedQty ? pickedQtys[item.codigoProducto] ?? 0 : undefined}
       isConfirmed={confirmedProducts.has(item.codigoProducto)}
-      onConfirm={() => onProductPress(item)}
+      onConfirm={onProductPress ? () => onProductPress(item) : undefined}
     />
   );
 

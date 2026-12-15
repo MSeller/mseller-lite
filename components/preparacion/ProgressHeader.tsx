@@ -10,6 +10,8 @@ interface ProgressHeaderProps {
   totalProductos: number;
   productosPreparados: number;
   noRuta: string;
+  /** False once the route is past preparation: no live-session dot or label. Defaults to true. */
+  live?: boolean;
 }
 
 /** Picking progress above the zone list: the route's summary card. */
@@ -17,6 +19,7 @@ const ProgressHeader: React.FC<ProgressHeaderProps> = ({
   totalProductos,
   productosPreparados,
   noRuta,
+  live = true,
 }) => {
   const theme = useTheme() as CustomTheme;
   const { t } = useTranslation();
@@ -26,12 +29,12 @@ const ProgressHeader: React.FC<ProgressHeaderProps> = ({
 
   return (
     <ProgressSummaryCard
-      overline={`${t("preparacion.activeRoute")} · ${t("preparacion.liveSession")}`}
+      overline={live ? `${t("preparacion.activeRoute")} · ${t("preparacion.liveSession")}` : t("preparacion.activeRoute")}
       title={noRuta}
       done={productosPreparados}
       total={totalProductos}
       caption={t("preparacion.productsPicked")}
-      live
+      live={live}
       style={{ marginHorizontal: gutter, marginTop: spacing.md, marginBottom: spacing.sm }}
     />
   );
