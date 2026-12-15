@@ -4,7 +4,7 @@ import { DOCUMENT_TYPES, type DocumentType } from "../types/documents";
 import type { UserTypes } from "../types/user";
 
 /**
- * User types that may NOT capture documents.
+ * User types that may NOT open Documentos at all.
  *
  * A driver delivers documents that already exist — they never create one. The
  * Consumo API enforces this too (the document endpoints answer 403 for a
@@ -14,13 +14,22 @@ import type { UserTypes } from "../types/user";
 const BLOCKED_USER_TYPES = ["driver"] as const;
 
 /**
+ * User types that may read documents but never capture one: everyone blocked above,
+ * plus the inventory picker, who prepares routes and counts stock — selling is not
+ * part of the job, whatever the per-user document switches say.
+ */
+const CREATE_BLOCKED_USER_TYPES = [...BLOCKED_USER_TYPES, "inventory"] as const;
+
+/**
  * The document types this user may create: the per-user switches from mseller-cloud
  * (missing on older users, which means all), minus quotes when the business has them
  * turned off. Pure so the rule is testable without the profile source.
  */
 export const allowedDocumentTypesFor = (profile: UserTypes | null): DocumentType[] => {
   if (!profile) return [];
-  const blocked = BLOCKED_USER_TYPES.includes(profile.type as (typeof BLOCKED_USER_TYPES)[number]);
+  const blocked = CREATE_BLOCKED_USER_TYPES.includes(
+    profile.type as (typeof CREATE_BLOCKED_USER_TYPES)[number]
+  );
   if (blocked) return [];
   const perUser = profile.documentTypes;
   const quotesOff = profile.business?.config?.allowQuote === false;
