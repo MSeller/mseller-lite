@@ -33,13 +33,25 @@ export interface ConsolidadoDistribucion {
   cantidad: number;
 }
 
+/** One order's demand for a product. */
+export interface ConsolidadoPedido {
+  noPedidoStr: string;
+  secuenciaEntrega: number;
+  codigoCliente: string;
+  nombreCliente?: string | null;
+  cantidad: number;
+}
+
 export interface ConsolidadoProducto {
   codigoProducto: string;
   nombreProducto: string;
   ubicacion?: string;
   cantidadTotal: number;
   unidad?: string;
+  /** Per client: what product confirmation distributes. */
   distribucion: ConsolidadoDistribucion[];
+  /** Per order, by delivery sequence. Absent on a backend older than this field. */
+  pedidos?: ConsolidadoPedido[];
 }
 
 export interface ConsolidadoZona {

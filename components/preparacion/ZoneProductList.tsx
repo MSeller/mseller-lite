@@ -23,6 +23,8 @@ interface ZoneProductListProps {
   pickedQtys: Record<string, number>;
   confirmedProducts: Set<string>;
   confirmingZone: string | null;
+  /** Show the confirmed figure on done rows (off when rows carry one order's share). */
+  showPickedQty?: boolean;
   onQtyChange?: (codigoProducto: string, qty: number) => void;
   onProductPress: (producto: ConsolidadoProducto) => void;
   onConfirmZone?: (zonaNombre: string) => void;
@@ -43,6 +45,7 @@ const ZoneProductList: React.FC<ZoneProductListProps> = ({
   pickedQtys,
   confirmedProducts,
   confirmingZone,
+  showPickedQty = true,
   onQtyChange,
   onProductPress,
   onConfirmZone,
@@ -148,7 +151,7 @@ const ZoneProductList: React.FC<ZoneProductListProps> = ({
   const renderItem = ({ item }: { item: ConsolidadoProducto }) => (
     <ProductCard
       producto={item}
-      pickedQty={pickedQtys[item.codigoProducto] ?? 0}
+      pickedQty={showPickedQty ? pickedQtys[item.codigoProducto] ?? 0 : undefined}
       isConfirmed={confirmedProducts.has(item.codigoProducto)}
       onConfirm={() => onProductPress(item)}
     />
