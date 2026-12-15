@@ -25,6 +25,12 @@ describe("allowedDocumentTypesFor", () => {
     ).toEqual(["invoice", "order"]);
   });
 
+  it("gives an inventory picker nothing to create, whatever the switches say", () => {
+    expect(
+      allowedDocumentTypesFor(profile({ type: "inventory", documentTypes: { invoice: true, order: true, quote: true } })),
+    ).toEqual([]);
+  });
+
   it("gives a driver nothing, whatever the switches say", () => {
     expect(
       allowedDocumentTypesFor(profile({ type: "driver", documentTypes: { invoice: true, order: true, quote: true } })),
