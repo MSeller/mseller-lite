@@ -44,6 +44,9 @@ function ConfirmarProductoScreen() {
     cantidadTotal: string;
     unidad: string;
     scanned?: string;
+    /** Set when confirming one order's share from the by-order view. */
+    noPedidoStr?: string;
+    cliente?: string;
   }>();
   const isFocused = useIsFocused();
 
@@ -51,6 +54,7 @@ function ConfirmarProductoScreen() {
   const nombre = params.descripcion?.trim();
   const unidad = params.unidad?.trim() ?? "";
   const rutaId = parseInt(params.rutaId ?? "0", 10);
+  const noPedidoStr = params.noPedidoStr?.trim() || undefined;
   const cantidadTotal = parseFloat(params.cantidadTotal ?? "0");
 
   // Opened by a scan, the count starts at that unit; opened by a tap, at the full quantity.
@@ -110,6 +114,7 @@ function ConfirmarProductoScreen() {
         rutaId: params.rutaId ?? "0",
         confirmedProduct: params.codigoProducto,
         confirmedQty: qty.toString(),
+        confirmedPedido: noPedidoStr ?? "",
         nonStock: nonStock ? "1" : "",
       },
     });
@@ -131,6 +136,7 @@ function ConfirmarProductoScreen() {
               codigoProducto: params.codigoProducto ?? "",
               cantidadTotal: 0,
               observacion: t("preparacion.ui.nonStock"),
+              noPedidoStr,
             });
             goBackConfirmed(0, true);
           } catch (err: any) {
@@ -147,12 +153,14 @@ function ConfirmarProductoScreen() {
     try {
       setLoading(true);
       setError("");
-      // Backend auto-distributes across clients proportionally
+      // With an order, only its share is confirmed; without, the backend splits the route
+      // total across the orders proportionally.
       await preparacionService.confirmarProducto({
         rutaId,
         codigoProducto: params.codigoProducto ?? "",
         cantidadTotal: parsedCantidad,
         observacion: hayDiferencia ? observacion : undefined,
+        noPedidoStr,
       });
       // Navigate back with confirmed product info so picking screen updates
       goBackConfirmed(parsedCantidad, false);
@@ -176,7 +184,13 @@ function ConfirmarProductoScreen() {
         <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
           {/* Product */}
           <View style={styles.hero}>
-            <Text style={styles.overline}>{t("preparacion.ui.confirmProductTitle")}</Text>
+            <Text style={styles.overline} numberOfLines={2}>
+              {noPedidoStr
+                ? [t("preparacion.ui.orderNumber", { noPedido: noPedidoStr }), params.cliente?.trim()]
+                    .filter(Boolean)
+                    .join(" · ")
+                : t("preparacion.ui.confirmProductTitle")}
+            </Text>
             <Text style={styles.title} accessibilityRole="header">
               {titulo}
             </Text>

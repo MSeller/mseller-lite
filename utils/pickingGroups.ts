@@ -106,3 +106,53 @@ export function pedidosDeConsolidado(zonas: ConsolidadoZona[]): PedidoPicking[] 
       a.codigoCliente.localeCompare(b.codigoCliente)
   );
 }
+
+/** One order line: an order and one of its products. */
+export const lineKey = (noPedidoStr: string, codigoProducto: string) =>
+  `${noPedidoStr}\u0000${codigoProducto}`;
+
+/** What the backend has saved per order line (`pedidos[].cantidadPreparada`). */
+export function lineasGuardadas(zonas: ConsolidadoZona[]): Record<string, number> {
+  const lineas: Record<string, number> = {};
+  for (const zona of zonas) {
+    for (const p of zona.productos) {
+      for (const pe of p.pedidos ?? []) {
+        if (pe.cantidadPreparada != null) {
+          lineas[lineKey(pe.noPedidoStr, p.codigoProducto)] = pe.cantidadPreparada;
+        }
+      }
+    }
+  }
+  return lineas;
+}
+
+export interface EstadoProductos {
+  confirmados: Set<string>;
+  sinExistencia: Set<string>;
+  cantidades: Record<string, number>;
+}
+
+/**
+ * A product is done when it was confirmed for the whole route, or every order that carries it
+ * was confirmed on its own; its picked quantity is then the sum of the orders. Confirmed at 0
+ * in total, it is out of stock.
+ */
+export function estadoProductos(
+  productos: Iterable<ConsolidadoProducto>,
+  lineas: Record<string, number>,
+  ruta: EstadoProductos
+): EstadoProductos {
+  const confirmados = new Set(ruta.confirmados);
+  const sinExistencia = new Set(ruta.sinExistencia);
+  const cantidades = { ...ruta.cantidades };
+  for (const p of productos) {
+    const codigo = p.codigoProducto;
+    if (confirmados.has(codigo) || !p.pedidos?.length) continue;
+    const porPedido = p.pedidos.map((pe) => lineas[lineKey(pe.noPedidoStr, codigo)]);
+    if (porPedido.some((c) => c === undefined)) continue;
+    confirmados.add(codigo);
+    cantidades[codigo] = porPedido.reduce((sum: number, c) => sum + (c ?? 0), 0);
+    if (cantidades[codigo] === 0) sinExistencia.add(codigo);
+  }
+  return { confirmados, sinExistencia, cantidades };
+}

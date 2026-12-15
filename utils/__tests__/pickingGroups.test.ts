@@ -1,7 +1,13 @@
 import { describe, expect, it } from "@jest/globals";
 
 import type { ConsolidadoZona } from "../../types/preparacion";
-import { pedidosDeConsolidado, type PedidoPicking } from "../pickingGroups";
+import {
+  estadoProductos,
+  lineKey,
+  lineasGuardadas,
+  pedidosDeConsolidado,
+  type PedidoPicking,
+} from "../pickingGroups";
 
 const rows = (pedidos: PedidoPicking[]) =>
   pedidos.map((p) => [p.key, p.nombreCliente ?? null, p.productos.map((x) => [x.codigoProducto, x.cantidadTotal])]);
@@ -115,5 +121,41 @@ describe("pedidosDeConsolidado", () => {
       ["C2", "Colmado Beta", [["CAS", 2]]],
     ]);
     expect(pedidos[0].noPedidoStr).toBeUndefined();
+  });
+});
+
+describe("estadoProductos", () => {
+  const casabe = {
+    codigoProducto: "CAS",
+    nombreProducto: "Casabe",
+    cantidadTotal: 7,
+    distribucion: [],
+    pedidos: [
+      { noPedidoStr: "P1", secuenciaEntrega: 1, codigoCliente: "C1", cantidad: 3 },
+      { noPedidoStr: "P2", secuenciaEntrega: 2, codigoCliente: "C2", cantidad: 4, cantidadPreparada: 4 },
+    ],
+  } as any;
+  const vacio = { confirmados: new Set<string>(), sinExistencia: new Set<string>(), cantidades: {} };
+
+  it("reads the saved lines and needs every order before the product is done", () => {
+    const guardadas = lineasGuardadas([{ productos: [casabe] }] as unknown as ConsolidadoZona[]);
+    expect(guardadas).toEqual({ [lineKey("P2", "CAS")]: 4 });
+    expect(estadoProductos([casabe], guardadas, vacio).confirmados.has("CAS")).toBe(false);
+
+    const todas = { ...guardadas, [lineKey("P1", "CAS")]: 2 };
+    const estado = estadoProductos([casabe], todas, vacio);
+    expect(estado.confirmados.has("CAS")).toBe(true);
+    expect(estado.cantidades.CAS).toBe(6);
+    expect(estado.sinExistencia.has("CAS")).toBe(false);
+  });
+
+  it("is out of stock when every order was confirmed at 0, and keeps route-wide confirmations", () => {
+    const ceros = { [lineKey("P1", "CAS")]: 0, [lineKey("P2", "CAS")]: 0 };
+    expect(estadoProductos([casabe], ceros, vacio).sinExistencia.has("CAS")).toBe(true);
+
+    const ruta = { confirmados: new Set(["CAS"]), sinExistencia: new Set<string>(), cantidades: { CAS: 7 } };
+    const estado = estadoProductos([casabe], {}, ruta);
+    expect(estado.confirmados.has("CAS")).toBe(true);
+    expect(estado.cantidades.CAS).toBe(7);
   });
 });
