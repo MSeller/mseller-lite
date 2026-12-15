@@ -1,14 +1,15 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshControl, StyleSheet } from "react-native";
+import { RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   ActivityIndicator,
+  SegmentedButtons,
   Snackbar,
   Text,
   useTheme,
 } from "react-native-paper";
-import type { CustomTheme } from "@/constants/Theme";
+import { gutterFor, type CustomTheme } from "@/constants/Theme";
 import { useTranslation } from "@/hooks/useTranslation";
 import EmptyState from "../../../components/ui/EmptyState";
 import ProgressHeader from "../../../components/preparacion/ProgressHeader";
@@ -19,10 +20,12 @@ import {
   ConsolidadoResponse,
 } from "../../../types/preparacion";
 import SectionAccessGate from "../../../components/navigation/SectionAccessGate";
+import { groupConsolidadoByPedido, type PickingMode } from "../../../utils/pickingGroups";
 
 function PickingScreen() {
   const theme = useTheme() as CustomTheme;
-  const styles = useMemo(() => createStyles(theme), [theme]);
+  const { width } = useWindowDimensions();
+  const styles = useMemo(() => createStyles(theme, gutterFor(width)), [theme, width]);
   const router = useRouter();
   const { t } = useTranslation();
   const { rutaId, confirmedProduct, confirmedQty } = useLocalSearchParams<{
@@ -41,6 +44,7 @@ function PickingScreen() {
 
   const [pickedQtys, setPickedQtys] = useState<Record<string, number>>({});
   const [confirmedProducts, setConfirmedProducts] = useState<Set<string>>(new Set());
+  const [mode, setMode] = useState<PickingMode>("total");
 
   const loadConsolidado = useCallback(async () => {
     if (!isValidRutaId) {
@@ -99,9 +103,28 @@ function PickingScreen() {
     loadConsolidado();
   }, [loadConsolidado]);
 
+  // Route-wide product by code: in the by-order view a row carries one order's share, but
+  // confirming is still per product for the whole route.
+  const productosRuta = useMemo(() => {
+    const map = new Map<string, ConsolidadoProducto>();
+    data?.zonas.forEach((z) => z.productos.forEach((p) => map.set(p.codigoProducto, p)));
+    return map;
+  }, [data]);
+
+  const grupos = useMemo(
+    () =>
+      mode === "pedido"
+        ? groupConsolidadoByPedido(data?.zonas ?? [], (noPedido, cliente) =>
+            t("preparacion.ui.orderGroupTitle", { noPedido, cliente })
+          )
+        : data?.zonas ?? [],
+    [data, mode, t]
+  );
+
   const handleProductPress = useCallback(
-    (producto: ConsolidadoProducto) => {
-      if (confirmedProducts.has(producto.codigoProducto)) return;
+    (row: ConsolidadoProducto) => {
+      if (confirmedProducts.has(row.codigoProducto)) return;
+      const producto = productosRuta.get(row.codigoProducto) ?? row;
 
       // Navigate to confirmar-producto screen for qty entry and confirmation
       router.push({
@@ -115,7 +138,7 @@ function PickingScreen() {
         },
       });
     },
-    [confirmedProducts, rutaId, router]
+    [confirmedProducts, productosRuta, rutaId, router]
   );
 
 
@@ -138,7 +161,10 @@ function PickingScreen() {
   return (
     <SafeAreaView style={styles.container} edges={["left", "right"]}>
       <ZoneProductList
-        zonas={data?.zonas ?? []}
+        // Its own collapse state per view: zone and order names are different keys.
+        key={mode}
+        zonas={grupos}
+        showPickedQty={mode === "total"}
         pickedQtys={pickedQtys}
         confirmedProducts={confirmedProducts}
         confirmingZone={null}
@@ -147,11 +173,40 @@ function PickingScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
         ListHeaderComponent={
-          <ProgressHeader
-            totalProductos={totalProductos}
-            productosPreparados={productosPreparados}
-            noRuta={data?.noRuta ?? `#${rutaId}`}
-          />
+          <View>
+            <ProgressHeader
+              totalProductos={totalProductos}
+              productosPreparados={productosPreparados}
+              noRuta={data?.noRuta ?? `#${rutaId}`}
+            />
+            {!!data && (
+              <SegmentedButtons
+                value={mode}
+                onValueChange={(value) => setMode(value as PickingMode)}
+                density="medium"
+                style={styles.modeSwitch}
+                // Same brand tone as the documents filter, so the active view reads as selected.
+                theme={{
+                  colors: {
+                    secondaryContainer: theme.colors.primaryContainer,
+                    onSecondaryContainer: theme.colors.onPrimaryContainer,
+                  },
+                }}
+                buttons={[
+                  {
+                    value: "total",
+                    label: t("preparacion.ui.modeTotal"),
+                    icon: "sigma",
+                  },
+                  {
+                    value: "pedido",
+                    label: t("preparacion.ui.modeByOrder"),
+                    icon: "clipboard-list-outline",
+                  },
+                ]}
+              />
+            )}
+          </View>
         }
         ListEmptyComponent={
           // Without data the snackbar alone left an empty page; the failure gets its own state.
@@ -193,7 +248,7 @@ function PickingScreen() {
   );
 }
 
-const createStyles = (theme: CustomTheme) => {
+const createStyles = (theme: CustomTheme, gutter: number) => {
   const { colors, spacing, type } = theme.custom;
   return StyleSheet.create({
     container: {
@@ -209,6 +264,10 @@ const createStyles = (theme: CustomTheme) => {
     },
     loadingText: {
       ...type.bodySmall,
+    },
+    modeSwitch: {
+      marginHorizontal: gutter,
+      marginBottom: spacing.sm,
     },
   });
 };

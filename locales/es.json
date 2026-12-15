@@ -377,6 +377,9 @@
     "noRoutesToLoad": "No hay rutas listas para cargar",
     "errorConfirmingProduct": "Error al confirmar producto",
     "ui": {
+      "modeTotal": "Totalizado",
+      "modeByOrder": "Por pedido",
+      "orderGroupTitle": "Pedido {{noPedido}} · {{cliente}}",
       "confirmProductHint": "Abre la confirmación de la cantidad preparada",
       "productCount_one": "{{count}} producto",
       "productCount_other": "{{count}} productos",

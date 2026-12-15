@@ -340,6 +340,9 @@
     "noRoutesToLoad": "No routes ready to load",
     "errorConfirmingProduct": "Error confirming product",
     "ui": {
+      "modeTotal": "Totals",
+      "modeByOrder": "By order",
+      "orderGroupTitle": "Order {{noPedido}} · {{cliente}}",
       "confirmProductHint": "Opens the prepared quantity confirmation",
       "productCount_one": "{{count}} product",
       "productCount_other": "{{count}} products",

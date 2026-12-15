@@ -8,6 +8,7 @@ import { ConsolidadoProducto } from "../../types/preparacion";
 
 interface ProductCardProps {
   producto: ConsolidadoProducto;
+  /** Confirmed quantity to show next to "Confirmado"; left out, only the status shows. */
   pickedQty?: number;
   isConfirmed: boolean;
   onConfirm?: () => void;
@@ -25,7 +26,7 @@ const formatQty = (qty: number) =>
  */
 const ProductCard: React.FC<ProductCardProps> = ({
   producto,
-  pickedQty = 0,
+  pickedQty,
   isConfirmed,
   onConfirm,
 }) => {
@@ -41,7 +42,8 @@ const ProductCard: React.FC<ProductCardProps> = ({
   // Some products have no description on the backend; the code is then the title.
   const codigo = nombre ? producto.codigoProducto : null;
   const total = `${formatQty(producto.cantidadTotal)}${unidad ? ` ${unidad}` : ""}`;
-  const picked = `${formatQty(pickedQty)}${unidad ? ` ${unidad}` : ""}`;
+  const picked =
+    pickedQty === undefined ? null : `${formatQty(pickedQty)}${unidad ? ` ${unidad}` : ""}`;
   const pressable = !isConfirmed && !!onConfirm;
 
   const summary = [
@@ -49,7 +51,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
     codigo,
     ubicacion,
     `${t("preparacion.totalDemand")} ${total}`,
-    isConfirmed ? `${t("preparacion.confirmed")} ${picked}` : null,
+    isConfirmed ? [t("preparacion.confirmed"), picked].filter(Boolean).join(" ") : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -99,7 +101,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
         </Text>
         {isConfirmed ? (
           <Text style={styles.confirmed} numberOfLines={1}>
-            {`${t("preparacion.confirmed")} · ${picked}`}
+            {picked ? `${t("preparacion.confirmed")} · ${picked}` : t("preparacion.confirmed")}
           </Text>
         ) : (
           <Text style={styles.qtyLabel} numberOfLines={1}>
