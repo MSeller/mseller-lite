@@ -8,7 +8,23 @@ import type { CustomTheme } from "@/constants/Theme";
 import { useNavigationAccess } from "@/hooks/useNavigationAccess";
 import { useTranslation } from "@/hooks/useTranslation";
 
-function TabHeader({ rutaId, showSummary }: { rutaId: string; showSummary: boolean }) {
+/**
+ * Screen options a tab may set to take over the header's back arrow, e.g. the picking list
+ * closing the open order before the arrow leaves the route.
+ */
+export interface RouteHeaderOptions {
+  onBackOverride?: () => void;
+}
+
+function TabHeader({
+  rutaId,
+  showSummary,
+  onBackOverride,
+}: {
+  rutaId: string;
+  showSummary: boolean;
+  onBackOverride?: () => void;
+}) {
   const router = useRouter();
   const navigation = useNavigation();
   const theme = useTheme() as CustomTheme;
@@ -18,6 +34,10 @@ function TabHeader({ rutaId, showSummary }: { rutaId: string; showSummary: boole
   const { can } = useNavigationAccess();
 
   const handleBack = () => {
+    if (onBackOverride) {
+      onBackOverride();
+      return;
+    }
     // Pop the entire [rutaId] Tabs group off the Stack,
     // returning to the routes list. router.back() would just
     // switch tabs within the nested Tabs navigator.
@@ -111,10 +131,11 @@ export default function RutaIdLayout() {
     <Tabs
       screenOptions={{
         headerShown: true,
-        header: ({ route }) => (
+        header: ({ route, options }) => (
           <TabHeader
             rutaId={rutaId ?? ""}
             showSummary={pickingOnly && route.name === "picking"}
+            onBackOverride={(options as RouteHeaderOptions).onBackOverride}
           />
         ),
         tabBarActiveTintColor: theme.custom.colors.tint,

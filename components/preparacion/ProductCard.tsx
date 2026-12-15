@@ -13,6 +13,8 @@ interface ProductCardProps {
   isConfirmed: boolean;
   /** Confirmed at 0 as out of stock: kept in the list, but greyed and labelled. */
   isNonStock?: boolean;
+  /** Caption under the quantity; defaults to "Total demand". Null shows none (the context says it). */
+  qtyLabel?: string | null;
   onConfirm?: () => void;
 }
 
@@ -31,6 +33,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
   pickedQty,
   isConfirmed,
   isNonStock = false,
+  qtyLabel,
   onConfirm,
 }) => {
   const theme = useTheme() as CustomTheme;
@@ -53,7 +56,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
     nombre || producto.codigoProducto,
     codigo,
     ubicacion,
-    `${t("preparacion.totalDemand")} ${total}`,
+    [qtyLabel === undefined ? t("preparacion.totalDemand") : qtyLabel, total].filter(Boolean).join(" "),
     isNonStock
       ? t("preparacion.ui.nonStock")
       : isConfirmed
@@ -119,9 +122,9 @@ const ProductCard: React.FC<ProductCardProps> = ({
           <Text style={styles.confirmed} numberOfLines={1}>
             {picked ? `${t("preparacion.confirmed")} · ${picked}` : t("preparacion.confirmed")}
           </Text>
-        ) : (
+        ) : qtyLabel === null ? null : (
           <Text style={styles.qtyLabel} numberOfLines={1}>
-            {t("preparacion.totalDemand")}
+            {qtyLabel ?? t("preparacion.totalDemand")}
           </Text>
         )}
       </View>

@@ -39,6 +39,9 @@ export interface ConsolidadoPedido {
   secuenciaEntrega: number;
   codigoCliente: string;
   nombreCliente?: string | null;
+  /** Delivery address and city; absent on a backend older than these fields. */
+  direccion?: string | null;
+  ciudad?: string | null;
   cantidad: number;
 }
 

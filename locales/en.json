@@ -342,7 +342,6 @@
     "ui": {
       "modeTotal": "Totals",
       "modeByOrder": "By order",
-      "orderGroupTitle": "Order {{noPedido}} · {{cliente}}",
       "confirmProductHint": "Opens the prepared quantity confirmation",
       "productCount_one": "{{count}} product",
       "productCount_other": "{{count}} products",
@@ -392,7 +391,15 @@
       "summary": "Summary",
       "exitTitle": "Leave preparation?",
       "exitBody": "This list's marks will be lost. What is already confirmed stays saved.",
-      "exitConfirm": "Leave"
+      "exitConfirm": "Leave",
+      "orderNumber": "Order {{noPedido}}",
+      "orderPosition": "{{position}} of {{count}}",
+      "allOrders": "All orders",
+      "orderComplete": "Order complete",
+      "orderProgress": "{{confirmed}} of {{total}} products done",
+      "nextOrder": "Next order",
+      "previousOrder": "Previous",
+      "scanNotInOrder": "{{name}} is not in this order"
     },
     "list": {
       "count_one": "{{count}} route",

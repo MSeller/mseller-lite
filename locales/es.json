@@ -379,7 +379,6 @@
     "ui": {
       "modeTotal": "Totalizado",
       "modeByOrder": "Por pedido",
-      "orderGroupTitle": "Pedido {{noPedido}} · {{cliente}}",
       "confirmProductHint": "Abre la confirmación de la cantidad preparada",
       "productCount_one": "{{count}} producto",
       "productCount_other": "{{count}} productos",
@@ -429,7 +428,15 @@
       "summary": "Resumen",
       "exitTitle": "¿Salir de la preparación?",
       "exitBody": "Las marcas de esta lista se perderán. Lo ya confirmado queda guardado.",
-      "exitConfirm": "Salir"
+      "exitConfirm": "Salir",
+      "orderNumber": "Pedido {{noPedido}}",
+      "orderPosition": "{{position}} de {{count}}",
+      "allOrders": "Todos los pedidos",
+      "orderComplete": "Pedido completo",
+      "orderProgress": "{{confirmed}} de {{total}} productos listos",
+      "nextOrder": "Siguiente pedido",
+      "previousOrder": "Anterior",
+      "scanNotInOrder": "{{name}} no es de este pedido"
     },
     "list": {
       "count_one": "{{count}} ruta",

@@ -1,7 +1,14 @@
 import { useIsFocused } from "@react-navigation/native";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import {
+  BackHandler,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   ActivityIndicator,
@@ -16,13 +23,22 @@ import { useTranslation } from "@/hooks/useTranslation";
 import EmptyState from "../../../components/ui/EmptyState";
 import ProgressHeader from "../../../components/preparacion/ProgressHeader";
 import ZoneProductList from "../../../components/preparacion/ZoneProductList";
+import OrderCard from "../../../components/preparacion/OrderCard";
+import OrderFocusHeader from "../../../components/preparacion/OrderFocusHeader";
+import ProductCard from "../../../components/preparacion/ProductCard";
+import PrepFooter from "../../../components/preparacion/PrepFooter";
+import type { RouteHeaderOptions } from "./_layout";
 import { preparacionService } from "../../../services/preparacionService";
 import {
   ConsolidadoProducto,
   ConsolidadoResponse,
 } from "../../../types/preparacion";
 import SectionAccessGate from "../../../components/navigation/SectionAccessGate";
-import { groupConsolidadoByPedido, type PickingMode } from "../../../utils/pickingGroups";
+import {
+  pedidosDeConsolidado,
+  type PedidoPicking,
+  type PickingMode,
+} from "../../../utils/pickingGroups";
 import { resolveScannedProduct } from "../../../utils/pickingScan";
 import { useBarcodeScanner } from "../../../hooks/useBarcodeScanner";
 import BarcodeScanSheet from "../../../components/scan/BarcodeScanSheet";
@@ -40,6 +56,7 @@ function PickingScreen() {
     nonStock?: string;
   }>();
   const isFocused = useIsFocused();
+  const navigation = useNavigation();
   const numericRutaId = parseInt(rutaId ?? "0", 10);
   const isValidRutaId = Number.isFinite(numericRutaId) && numericRutaId > 0;
 
@@ -55,6 +72,8 @@ function PickingScreen() {
   // Pickers fill one order at a time; the totals view is a tap away.
   const [mode, setMode] = useState<PickingMode>("pedido");
   const [cameraOpen, setCameraOpen] = useState(false);
+  // The order being picked in By order; null shows the list of orders.
+  const [pedidoKey, setPedidoKey] = useState<string | null>(null);
 
   const loadConsolidado = useCallback(async () => {
     if (!isValidRutaId) {
@@ -128,15 +147,32 @@ function PickingScreen() {
     return map;
   }, [data]);
 
-  const grupos = useMemo(
-    () =>
-      mode === "pedido"
-        ? groupConsolidadoByPedido(data?.zonas ?? [], (noPedido, cliente) =>
-            t("preparacion.ui.orderGroupTitle", { noPedido, cliente })
-          )
-        : data?.zonas ?? [],
-    [data, mode, t]
+  const pedidos = useMemo(() => pedidosDeConsolidado(data?.zonas ?? []), [data]);
+  const pedidoIndex = pedidoKey ? pedidos.findIndex((p) => p.key === pedidoKey) : -1;
+  const pedido: PedidoPicking | null = mode === "pedido" && pedidoIndex >= 0 ? pedidos[pedidoIndex] : null;
+  const confirmedIn = useCallback(
+    (p: PedidoPicking) => p.productos.filter((x) => confirmedProducts.has(x.codigoProducto)).length,
+    [confirmedProducts]
   );
+
+  const closePedido = useCallback(() => setPedidoKey(null), []);
+
+  // With an order open, back (the header arrow and Android's button) returns to the list of
+  // orders instead of leaving the route.
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      onBackOverride: pedido ? closePedido : undefined,
+    } as RouteHeaderOptions);
+  }, [navigation, pedido, closePedido]);
+
+  useEffect(() => {
+    if (!pedido || !isFocused) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      closePedido();
+      return true;
+    });
+    return () => sub.remove();
+  }, [pedido, isFocused, closePedido]);
 
   const openProduct = useCallback(
     (row: ConsolidadoProducto, scanned = false) => {
@@ -170,6 +206,15 @@ function PickingScreen() {
         setError(t("preparacion.ui.scanNotInRoute", { code: scan.trim() }));
         return;
       }
+      // Focused on one order, a product of another order is a mistake to catch.
+      if (pedido && !pedido.productos.some((p) => p.codigoProducto === producto.codigoProducto)) {
+        setError(
+          t("preparacion.ui.scanNotInOrder", {
+            name: producto.nombreProducto?.trim() || producto.codigoProducto,
+          })
+        );
+        return;
+      }
       if (confirmedProducts.has(producto.codigoProducto)) {
         setError(
           t("preparacion.ui.scanAlreadyDone", {
@@ -181,7 +226,7 @@ function PickingScreen() {
       setCameraOpen(false);
       openProduct(producto, true);
     },
-    [confirmedProducts, openProduct, productosRuta, t]
+    [confirmedProducts, openProduct, pedido, productosRuta, t]
   );
 
   // The Zebra trigger. Off while the confirm screen (also in this navigator) or the camera
@@ -196,6 +241,65 @@ function PickingScreen() {
 
   const productosPreparados = confirmedProducts.size;
 
+  const refreshControl = <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />;
+
+  const listHeader = (
+    <View>
+      <ProgressHeader
+        totalProductos={totalProductos}
+        productosPreparados={productosPreparados}
+        noRuta={data?.noRuta ?? `#${rutaId}`}
+      />
+      {!!data && (
+        <View style={styles.toolbar}>
+          <SegmentedButtons
+            value={mode}
+            onValueChange={(value) => setMode(value as PickingMode)}
+            density="medium"
+            style={styles.modeSwitch}
+            // Same brand tone as the documents filter, so the active view reads as selected.
+            theme={{
+              colors: {
+                secondaryContainer: theme.colors.primaryContainer,
+                onSecondaryContainer: theme.colors.onPrimaryContainer,
+              },
+            }}
+            buttons={[
+              {
+                value: "total",
+                label: t("preparacion.ui.modeTotal"),
+                icon: "sigma",
+              },
+              {
+                value: "pedido",
+                label: t("preparacion.ui.modeByOrder"),
+                icon: "clipboard-list-outline",
+              },
+            ]}
+          />
+          <IconButton
+            icon="barcode-scan"
+            mode="contained-tonal"
+            onPress={() => setCameraOpen(true)}
+            accessibilityLabel={t("preparacion.ui.scan")}
+            style={styles.scanButton}
+          />
+        </View>
+      )}
+    </View>
+  );
+
+  const listEmpty =
+    // Without data the snackbar alone left an empty page; the failure gets its own state.
+    !data && !!error ? (
+      <EmptyState
+        icon="alert-circle-outline"
+        title={t("preparacion.errorLoadingPicking")}
+        message={error}
+        action={{ label: t("common.retry"), icon: "refresh", onPress: loadConsolidado }}
+      />
+    ) : undefined;
+
   if (loading) {
     return (
       <SafeAreaView style={styles.centered} edges={["left", "right"]}>
@@ -207,76 +311,85 @@ function PickingScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={["left", "right"]}>
-      <ZoneProductList
-        // Its own collapse state per view: zone and order names are different keys.
-        key={mode}
-        zonas={grupos}
-        showPickedQty={mode === "total"}
-        pickedQtys={pickedQtys}
-        confirmedProducts={confirmedProducts}
-        nonStockProducts={nonStockProducts}
-        confirmingZone={null}
-        onProductPress={handleProductPress}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-        }
-        ListHeaderComponent={
-          <View>
-            <ProgressHeader
-              totalProductos={totalProductos}
-              productosPreparados={productosPreparados}
-              noRuta={data?.noRuta ?? `#${rutaId}`}
-            />
-            {!!data && (
-              <View style={styles.toolbar}>
-                <SegmentedButtons
-                  value={mode}
-                  onValueChange={(value) => setMode(value as PickingMode)}
-                  density="medium"
-                  style={styles.modeSwitch}
-                  // Same brand tone as the documents filter, so the active view reads as selected.
-                  theme={{
-                    colors: {
-                      secondaryContainer: theme.colors.primaryContainer,
-                      onSecondaryContainer: theme.colors.onPrimaryContainer,
-                    },
-                  }}
-                  buttons={[
-                    {
-                      value: "total",
-                      label: t("preparacion.ui.modeTotal"),
-                      icon: "sigma",
-                    },
-                    {
-                      value: "pedido",
-                      label: t("preparacion.ui.modeByOrder"),
-                      icon: "clipboard-list-outline",
-                    },
-                  ]}
-                />
-                <IconButton
-                  icon="barcode-scan"
-                  mode="contained-tonal"
-                  onPress={() => setCameraOpen(true)}
-                  accessibilityLabel={t("preparacion.ui.scan")}
-                  style={styles.scanButton}
-                />
-              </View>
+      {mode === "total" ? (
+        <ZoneProductList
+          zonas={data?.zonas ?? []}
+          pickedQtys={pickedQtys}
+          confirmedProducts={confirmedProducts}
+          nonStockProducts={nonStockProducts}
+          confirmingZone={null}
+          onProductPress={handleProductPress}
+          refreshControl={refreshControl}
+          ListHeaderComponent={listHeader}
+          ListEmptyComponent={listEmpty}
+        />
+      ) : pedido ? (
+        <>
+          <FlatList
+            // One order on screen: the customer and address on top, then only its products.
+            key={pedido.key}
+            data={pedido.productos}
+            keyExtractor={(p) => p.codigoProducto}
+            refreshControl={refreshControl}
+            ListHeaderComponent={
+              <OrderFocusHeader
+                pedido={pedido}
+                position={pedidoIndex + 1}
+                count={pedidos.length}
+                confirmed={confirmedIn(pedido)}
+                onAllOrders={closePedido}
+              />
+            }
+            renderItem={({ item }) => (
+              <ProductCard
+                producto={item}
+                // Every row here is this order's; the header already says whose.
+                qtyLabel={null}
+                isConfirmed={confirmedProducts.has(item.codigoProducto)}
+                isNonStock={nonStockProducts.has(item.codigoProducto)}
+                onConfirm={() => handleProductPress(item)}
+              />
             )}
-          </View>
-        }
-        ListEmptyComponent={
-          // Without data the snackbar alone left an empty page; the failure gets its own state.
-          !data && !!error ? (
-            <EmptyState
-              icon="alert-circle-outline"
-              title={t("preparacion.errorLoadingPicking")}
-              message={error}
-              action={{ label: t("common.retry"), icon: "refresh", onPress: loadConsolidado }}
+          />
+          <PrepFooter
+            label={
+              pedidoIndex < pedidos.length - 1
+                ? t("preparacion.ui.nextOrder")
+                : t("preparacion.ui.allOrders")
+            }
+            icon={pedidoIndex < pedidos.length - 1 ? "arrow-right" : "format-list-bulleted"}
+            onPress={() =>
+              pedidoIndex < pedidos.length - 1
+                ? setPedidoKey(pedidos[pedidoIndex + 1].key)
+                : closePedido()
+            }
+            secondary={
+              pedidoIndex > 0
+                ? {
+                    label: t("preparacion.ui.previousOrder"),
+                    onPress: () => setPedidoKey(pedidos[pedidoIndex - 1].key),
+                  }
+                : undefined
+            }
+          />
+        </>
+      ) : (
+        <FlatList
+          data={pedidos}
+          keyExtractor={(p) => p.key}
+          refreshControl={refreshControl}
+          ListHeaderComponent={listHeader}
+          ListEmptyComponent={listEmpty}
+          renderItem={({ item, index }) => (
+            <OrderCard
+              pedido={item}
+              position={index + 1}
+              confirmed={confirmedIn(item)}
+              onPress={() => setPedidoKey(item.key)}
             />
-          ) : undefined
-        }
-      />
+          )}
+        />
+      )}
 
       <Snackbar
         // The empty state already shows a failure with nothing loaded.
