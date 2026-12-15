@@ -22,6 +22,8 @@ interface ZoneProductListProps {
   zonas: ConsolidadoZona[];
   pickedQtys: Record<string, number>;
   confirmedProducts: Set<string>;
+  /** Products confirmed at 0 as out of stock; also in confirmedProducts. */
+  nonStockProducts?: Set<string>;
   confirmingZone: string | null;
   /** Show the confirmed figure on done rows (off when rows carry one order's share). */
   showPickedQty?: boolean;
@@ -44,6 +46,7 @@ const ZoneProductList: React.FC<ZoneProductListProps> = ({
   zonas,
   pickedQtys,
   confirmedProducts,
+  nonStockProducts,
   confirmingZone,
   showPickedQty = true,
   onQtyChange,
@@ -92,7 +95,7 @@ const ZoneProductList: React.FC<ZoneProductListProps> = ({
         accessibilityLabel={`${label}, ${confirmedCount} / ${total} ${t("preparacion.prepared")}`}
         accessibilityState={{ expanded: !isCollapsed }}
       >
-        <Text style={styles.sectionTitle} numberOfLines={1}>
+        <Text style={styles.sectionTitle}>
           {label}
         </Text>
         <View style={styles.sectionRight}>
@@ -153,6 +156,7 @@ const ZoneProductList: React.FC<ZoneProductListProps> = ({
       producto={item}
       pickedQty={showPickedQty ? pickedQtys[item.codigoProducto] ?? 0 : undefined}
       isConfirmed={confirmedProducts.has(item.codigoProducto)}
+      isNonStock={nonStockProducts?.has(item.codigoProducto) ?? false}
       onConfirm={() => onProductPress(item)}
     />
   );

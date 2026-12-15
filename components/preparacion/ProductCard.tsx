@@ -11,6 +11,8 @@ interface ProductCardProps {
   /** Confirmed quantity to show next to "Confirmado"; left out, only the status shows. */
   pickedQty?: number;
   isConfirmed: boolean;
+  /** Confirmed at 0 as out of stock: kept in the list, but greyed and labelled. */
+  isNonStock?: boolean;
   onConfirm?: () => void;
 }
 
@@ -28,6 +30,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
   producto,
   pickedQty,
   isConfirmed,
+  isNonStock = false,
   onConfirm,
 }) => {
   const theme = useTheme() as CustomTheme;
@@ -51,7 +54,11 @@ const ProductCard: React.FC<ProductCardProps> = ({
     codigo,
     ubicacion,
     `${t("preparacion.totalDemand")} ${total}`,
-    isConfirmed ? [t("preparacion.confirmed"), picked].filter(Boolean).join(" ") : null,
+    isNonStock
+      ? t("preparacion.ui.nonStock")
+      : isConfirmed
+        ? [t("preparacion.confirmed"), picked].filter(Boolean).join(" ")
+        : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -66,13 +73,18 @@ const ProductCard: React.FC<ProductCardProps> = ({
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <Icon
-        source={isConfirmed ? "check-circle" : "package-variant-closed"}
+        source={
+          isNonStock ? "package-variant-remove" : isConfirmed ? "check-circle" : "package-variant-closed"
+        }
         size={24}
-        color={isConfirmed ? status.positive.base : colors.inkTertiary}
+        color={
+          isNonStock ? status.warning.base : isConfirmed ? status.positive.base : colors.inkTertiary
+        }
       />
 
       <View style={styles.info}>
-        <Text style={styles.name} numberOfLines={2}>
+        {/* The whole description: pickers tell similar products apart by its last words. */}
+        <Text style={[styles.name, isNonStock && styles.nameNonStock]}>
           {nombre || producto.codigoProducto}
         </Text>
         {(!!codigo || !!ubicacion) && (
@@ -99,7 +111,11 @@ const ProductCard: React.FC<ProductCardProps> = ({
           {formatQty(producto.cantidadTotal)}
           {!!unidad && <Text style={styles.qtyUnit}>{` ${unidad}`}</Text>}
         </Text>
-        {isConfirmed ? (
+        {isNonStock ? (
+          <Text style={styles.nonStock} numberOfLines={1}>
+            {t("preparacion.ui.nonStock")}
+          </Text>
+        ) : isConfirmed ? (
           <Text style={styles.confirmed} numberOfLines={1}>
             {picked ? `${t("preparacion.confirmed")} · ${picked}` : t("preparacion.confirmed")}
           </Text>
@@ -138,6 +154,15 @@ const createStyles = (theme: CustomTheme, gutter: number) => {
     },
     name: {
       ...type.rowTitle,
+    },
+    nameNonStock: {
+      color: colors.inkTertiary,
+      textDecorationLine: "line-through",
+    },
+    nonStock: {
+      ...type.caption,
+      fontWeight: "600",
+      color: status.warning.base,
     },
     metaRow: {
       flexDirection: "row",

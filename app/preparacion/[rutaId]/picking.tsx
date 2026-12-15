@@ -1,9 +1,11 @@
+import { useIsFocused } from "@react-navigation/native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   ActivityIndicator,
+  IconButton,
   SegmentedButtons,
   Snackbar,
   Text,
@@ -21,6 +23,9 @@ import {
 } from "../../../types/preparacion";
 import SectionAccessGate from "../../../components/navigation/SectionAccessGate";
 import { groupConsolidadoByPedido, type PickingMode } from "../../../utils/pickingGroups";
+import { resolveScannedProduct } from "../../../utils/pickingScan";
+import { useBarcodeScanner } from "../../../hooks/useBarcodeScanner";
+import BarcodeScanSheet from "../../../components/scan/BarcodeScanSheet";
 
 function PickingScreen() {
   const theme = useTheme() as CustomTheme;
@@ -28,11 +33,13 @@ function PickingScreen() {
   const styles = useMemo(() => createStyles(theme, gutterFor(width)), [theme, width]);
   const router = useRouter();
   const { t } = useTranslation();
-  const { rutaId, confirmedProduct, confirmedQty } = useLocalSearchParams<{
+  const { rutaId, confirmedProduct, confirmedQty, nonStock } = useLocalSearchParams<{
     rutaId: string;
     confirmedProduct?: string;
     confirmedQty?: string;
+    nonStock?: string;
   }>();
+  const isFocused = useIsFocused();
   const numericRutaId = parseInt(rutaId ?? "0", 10);
   const isValidRutaId = Number.isFinite(numericRutaId) && numericRutaId > 0;
 
@@ -44,7 +51,10 @@ function PickingScreen() {
 
   const [pickedQtys, setPickedQtys] = useState<Record<string, number>>({});
   const [confirmedProducts, setConfirmedProducts] = useState<Set<string>>(new Set());
-  const [mode, setMode] = useState<PickingMode>("total");
+  const [nonStockProducts, setNonStockProducts] = useState<Set<string>>(new Set());
+  // Pickers fill one order at a time; the totals view is a tap away.
+  const [mode, setMode] = useState<PickingMode>("pedido");
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   const loadConsolidado = useCallback(async () => {
     if (!isValidRutaId) {
@@ -88,15 +98,22 @@ function PickingScreen() {
   useEffect(() => {
     if (confirmedProduct) {
       setConfirmedProducts((prev) => new Set(prev).add(confirmedProduct));
+      if (nonStock === "1") {
+        setNonStockProducts((prev) => new Set(prev).add(confirmedProduct));
+      }
       if (confirmedQty) {
         setPickedQtys((prev) => ({
           ...prev,
           [confirmedProduct]: parseFloat(confirmedQty) || 0,
         }));
       }
-      setSuccess(`${confirmedProduct} — ${t("preparacion.confirmed")}`);
+      setSuccess(
+        `${confirmedProduct} — ${
+          nonStock === "1" ? t("preparacion.ui.nonStock") : t("preparacion.confirmed")
+        }`
+      );
     }
-  }, [confirmedProduct, confirmedQty, t]);
+  }, [confirmedProduct, confirmedQty, nonStock, t]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -121,8 +138,8 @@ function PickingScreen() {
     [data, mode, t]
   );
 
-  const handleProductPress = useCallback(
-    (row: ConsolidadoProducto) => {
+  const openProduct = useCallback(
+    (row: ConsolidadoProducto, scanned = false) => {
       if (confirmedProducts.has(row.codigoProducto)) return;
       const producto = productosRuta.get(row.codigoProducto) ?? row;
 
@@ -135,11 +152,41 @@ function PickingScreen() {
           descripcion: producto.nombreProducto,
           cantidadTotal: producto.cantidadTotal.toString(),
           unidad: producto.unidad ?? "",
+          // Opened by a scan, the count starts at that one unit.
+          scanned: scanned ? "1" : "",
         },
       });
     },
     [confirmedProducts, productosRuta, rutaId, router]
   );
+
+  const handleProductPress = useCallback((row: ConsolidadoProducto) => openProduct(row), [openProduct]);
+
+  const handleScan = useCallback(
+    async (scan: string) => {
+      const codigo = await resolveScannedProduct(scan, [...productosRuta.keys()]);
+      const producto = codigo ? productosRuta.get(codigo) : undefined;
+      if (!producto) {
+        setError(t("preparacion.ui.scanNotInRoute", { code: scan.trim() }));
+        return;
+      }
+      if (confirmedProducts.has(producto.codigoProducto)) {
+        setError(
+          t("preparacion.ui.scanAlreadyDone", {
+            name: producto.nombreProducto?.trim() || producto.codigoProducto,
+          })
+        );
+        return;
+      }
+      setCameraOpen(false);
+      openProduct(producto, true);
+    },
+    [confirmedProducts, openProduct, productosRuta, t]
+  );
+
+  // The Zebra trigger. Off while the confirm screen (also in this navigator) or the camera
+  // has the scan, so one read is handled once.
+  useBarcodeScanner({ onScan: handleScan, enabled: isFocused && !!data && !cameraOpen, minLength: 2 });
 
 
   const totalProductos = useMemo(
@@ -167,6 +214,7 @@ function PickingScreen() {
         showPickedQty={mode === "total"}
         pickedQtys={pickedQtys}
         confirmedProducts={confirmedProducts}
+        nonStockProducts={nonStockProducts}
         confirmingZone={null}
         onProductPress={handleProductPress}
         refreshControl={
@@ -180,31 +228,40 @@ function PickingScreen() {
               noRuta={data?.noRuta ?? `#${rutaId}`}
             />
             {!!data && (
-              <SegmentedButtons
-                value={mode}
-                onValueChange={(value) => setMode(value as PickingMode)}
-                density="medium"
-                style={styles.modeSwitch}
-                // Same brand tone as the documents filter, so the active view reads as selected.
-                theme={{
-                  colors: {
-                    secondaryContainer: theme.colors.primaryContainer,
-                    onSecondaryContainer: theme.colors.onPrimaryContainer,
-                  },
-                }}
-                buttons={[
-                  {
-                    value: "total",
-                    label: t("preparacion.ui.modeTotal"),
-                    icon: "sigma",
-                  },
-                  {
-                    value: "pedido",
-                    label: t("preparacion.ui.modeByOrder"),
-                    icon: "clipboard-list-outline",
-                  },
-                ]}
-              />
+              <View style={styles.toolbar}>
+                <SegmentedButtons
+                  value={mode}
+                  onValueChange={(value) => setMode(value as PickingMode)}
+                  density="medium"
+                  style={styles.modeSwitch}
+                  // Same brand tone as the documents filter, so the active view reads as selected.
+                  theme={{
+                    colors: {
+                      secondaryContainer: theme.colors.primaryContainer,
+                      onSecondaryContainer: theme.colors.onPrimaryContainer,
+                    },
+                  }}
+                  buttons={[
+                    {
+                      value: "total",
+                      label: t("preparacion.ui.modeTotal"),
+                      icon: "sigma",
+                    },
+                    {
+                      value: "pedido",
+                      label: t("preparacion.ui.modeByOrder"),
+                      icon: "clipboard-list-outline",
+                    },
+                  ]}
+                />
+                <IconButton
+                  icon="barcode-scan"
+                  mode="contained-tonal"
+                  onPress={() => setCameraOpen(true)}
+                  accessibilityLabel={t("preparacion.ui.scan")}
+                  style={styles.scanButton}
+                />
+              </View>
             )}
           </View>
         }
@@ -237,6 +294,13 @@ function PickingScreen() {
         {error}
       </Snackbar>
 
+      <BarcodeScanSheet
+        visible={cameraOpen}
+        onDismiss={() => setCameraOpen(false)}
+        onScan={handleScan}
+        title={t("preparacion.ui.scanTitle")}
+      />
+
       <Snackbar
         visible={!!success}
         onDismiss={() => setSuccess("")}
@@ -265,9 +329,18 @@ const createStyles = (theme: CustomTheme, gutter: number) => {
     loadingText: {
       ...type.bodySmall,
     },
-    modeSwitch: {
+    toolbar: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
       marginHorizontal: gutter,
       marginBottom: spacing.sm,
+    },
+    modeSwitch: {
+      flex: 1,
+    },
+    scanButton: {
+      margin: 0,
     },
   });
 };

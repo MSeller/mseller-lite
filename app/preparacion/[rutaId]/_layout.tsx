@@ -1,13 +1,14 @@
+import { usePreventRemove } from "@react-navigation/native";
 import { Tabs, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import React, { useMemo } from "react";
-import { StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, IconButton, Text, useTheme } from "react-native-paper";
 import type { CustomTheme } from "@/constants/Theme";
 import { useNavigationAccess } from "@/hooks/useNavigationAccess";
 import { useTranslation } from "@/hooks/useTranslation";
 
-function TabHeader({ rutaId }: { rutaId: string }) {
+function TabHeader({ rutaId, showSummary }: { rutaId: string; showSummary: boolean }) {
   const router = useRouter();
   const navigation = useNavigation();
   const theme = useTheme() as CustomTheme;
@@ -49,6 +50,23 @@ function TabHeader({ rutaId }: { rutaId: string }) {
           #{rutaId}
         </Text>
       </View>
+
+      {/* Picking-only staff have no tab bar on the list; the summary stays one tap away. */}
+      {showSummary && (
+        <IconButton
+          icon="clipboard-list-outline"
+          iconColor={theme.custom.colors.tint}
+          size={24}
+          onPress={() =>
+            router.navigate({
+              pathname: "/preparacion/[rutaId]/summary",
+              params: { rutaId },
+            } as any)
+          }
+          style={styles.backBtn}
+          accessibilityLabel={t("preparacion.ui.summary")}
+        />
+      )}
     </View>
   );
 }
@@ -62,6 +80,28 @@ export default function RutaIdLayout() {
   // A fixed tab bar height overrides React Navigation's inset padding, which put the
   // tabs behind Android's navigation bar (and the iOS home indicator).
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
+  // Inventory pickers only prepare: the list and its confirm screen get the whole screen.
+  const pickingOnly = can("picking") && !can("truckLoading");
+
+  // Leaving the route drops the list's marks (they live on this screen only). Back arrow,
+  // Android back and the swipe all remove this route, so one guard covers them.
+  usePreventRemove(can("picking"), ({ data }) => {
+    Alert.alert(t("preparacion.ui.exitTitle"), t("preparacion.ui.exitBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("preparacion.ui.exitConfirm"),
+        style: "destructive",
+        onPress: () => navigation.dispatch(data.action),
+      },
+    ]);
+  });
+
+  const tabBarStyle = [
+    styles.tabBar,
+    { height: 60 + insets.bottom, paddingBottom: 8 + insets.bottom },
+  ];
+  const pickingTabBar = pickingOnly ? { display: "none" as const } : tabBarStyle;
   // A tab's default link leaves the [rutaId] segment empty, so switching tabs opened
   // "Ruta undefined". Each tab links to its screen for this route explicitly.
   const tabHref = (screen: "picking" | "loading" | "summary") =>
@@ -71,13 +111,15 @@ export default function RutaIdLayout() {
     <Tabs
       screenOptions={{
         headerShown: true,
-        header: () => <TabHeader rutaId={rutaId ?? ""} />,
+        header: ({ route }) => (
+          <TabHeader
+            rutaId={rutaId ?? ""}
+            showSummary={pickingOnly && route.name === "picking"}
+          />
+        ),
         tabBarActiveTintColor: theme.custom.colors.tint,
         tabBarInactiveTintColor: theme.custom.colors.inkTertiary,
-        tabBarStyle: [
-          styles.tabBar,
-          { height: 60 + insets.bottom, paddingBottom: 8 + insets.bottom },
-        ],
+        tabBarStyle,
         tabBarLabelStyle: styles.tabBarLabel,
         sceneStyle: styles.scene,
       }}
@@ -88,6 +130,7 @@ export default function RutaIdLayout() {
           // Picking and its summary are the inventory team's job; each screen also gates itself.
           href: can("picking") ? tabHref("picking") : null,
           title: t("preparacion.tabPicking"),
+          tabBarStyle: pickingTabBar,
           tabBarIcon: ({ color, size }) => (
             <Icon source="package-variant" size={size} color={color} />
           ),
@@ -117,7 +160,10 @@ export default function RutaIdLayout() {
         }}
       />
       {/* Pushed on stack — not shown in tab bar */}
-      <Tabs.Screen name="confirmar-producto" options={{ href: null }} />
+      <Tabs.Screen
+        name="confirmar-producto"
+        options={{ href: null, tabBarStyle: pickingTabBar }}
+      />
     </Tabs>
   );
 }
