@@ -39,7 +39,12 @@ export interface ConsolidadoPedido {
   secuenciaEntrega: number;
   codigoCliente: string;
   nombreCliente?: string | null;
+  /** Delivery address and city; absent on a backend older than these fields. */
+  direccion?: string | null;
+  ciudad?: string | null;
   cantidad: number;
+  /** What was confirmed for this order; null/absent while pending (0 = out of stock). */
+  cantidadPreparada?: number | null;
 }
 
 export interface ConsolidadoProducto {
@@ -64,6 +69,11 @@ export interface ConsolidadoResponse {
   rutaId: number;
   noRuta: string;
   zonas: ConsolidadoZona[];
+  /**
+   * The backend confirms one order's share (`noPedidoStr` on confirm). Absent on an older one,
+   * which would ignore the order and confirm the whole route with that quantity.
+   */
+  confirmacionPorPedido?: boolean;
 }
 
 // ---- M2: Confirm & Distribute ----
@@ -79,6 +89,8 @@ export interface ConfirmarProductoRequest {
   cantidadTotal: number;
   distribucion?: DistribucionCliente[];
   observacion?: string;
+  /** Confirms only this order's share: cantidadTotal is what was picked for it. */
+  noPedidoStr?: string;
 }
 
 // ---- M4: Summary ----
